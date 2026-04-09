@@ -1,0 +1,493 @@
+latest code for control sys    
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Home Control - SSL with PZEM</title>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 20px;
+            font-size: 1.1em;
+        }
+        .ssl-badge {
+            text-align: center;
+            background: #28a745;
+            color: white;
+            padding: 10px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+        .connection-status {
+            text-align: center;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+        .connected { background: #d4edda; color: #155724; border: 2px solid #28a745; }
+        .disconnected { background: #f8d7da; color: #721c24; border: 2px solid #dc3545; }
+        
+        /* PZEM Energy Monitor Section */
+        .pzem-section {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            padding: 25px;
+            border-radius: 15px;
+            margin-bottom: 30px;
+            color: white;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+        .pzem-section h2 {
+            text-align: center;
+            margin-bottom: 20px;
+            font-size: 1.8em;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+        }
+        .pzem-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+        }
+        .pzem-card {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 20px;
+            border-radius: 12px;
+            text-align: center;
+            backdrop-filter: blur(10px);
+            transition: transform 0.3s;
+        }
+        .pzem-card:hover {
+            transform: translateY(-5px);
+            background: rgba(255, 255, 255, 0.3);
+        }
+        .pzem-label {
+            font-size: 0.9em;
+            opacity: 0.9;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .pzem-value {
+            font-size: 2em;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+        }
+        .pzem-unit {
+            font-size: 0.8em;
+            opacity: 0.8;
+            margin-top: 5px;
+        }
+        
+        .mode-section {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            padding: 25px;
+            border-radius: 15px;
+            margin-bottom: 30px;
+            text-align: center;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        }
+        .mode-section h2 { margin-bottom: 20px; color: #333; font-size: 1.8em; }
+        .mode-toggle {
+            display: inline-block;
+            position: relative;
+            width: 220px;
+            height: 70px;
+            background: #e0e0e0;
+            border-radius: 35px;
+            cursor: pointer;
+            transition: background 0.3s;
+            box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+        .mode-toggle.auto { background: #4CAF50; }
+        .mode-slider {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            width: 105px;
+            height: 60px;
+            background: white;
+            border-radius: 30px;
+            transition: transform 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 1.1em;
+            color: #667eea;
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+        }
+        .mode-toggle.auto .mode-slider { transform: translateX(105px); color: #4CAF50; }
+        .mode-indicator {
+            text-align: center;
+            margin-top: 15px;
+            font-size: 1em;
+            color: #555;
+            font-weight: 600;
+        }
+        .rooms-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 25px;
+            margin-bottom: 30px;
+        }
+        .room-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 15px;
+            padding: 30px;
+            color: white;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+        .room-card:hover { transform: translateY(-8px); box-shadow: 0 15px 40px rgba(0, 0, 0, 0.3); }
+        .room-card h3 {
+            font-size: 1.8em;
+            margin-bottom: 25px;
+            text-align: center;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+        }
+        .relay-control {
+            background: rgba(255, 255, 255, 0.15);
+            padding: 25px;
+            border-radius: 12px;
+            text-align: center;
+            backdrop-filter: blur(10px);
+        }
+        .relay-button {
+            width: 100%;
+            padding: 18px;
+            font-size: 1.3em;
+            font-weight: bold;
+            border: 3px solid transparent;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .relay-button.on { background: #4CAF50; color: white; border-color: #45a049; }
+        .relay-button.off { background: #f44336; color: white; border-color: #da190b; }
+        .relay-button:hover:not(:disabled) {
+            transform: scale(1.05);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+        }
+        .relay-button:active:not(:disabled) { transform: scale(0.98); }
+        .relay-button:disabled { opacity: 0.4; cursor: not-allowed; background: #999; }
+        .status-text {
+            margin-top: 18px;
+            font-size: 1.2em;
+            font-weight: bold;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.2);
+        }
+        .info-box {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            color: #856404;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+            font-weight: bold;
+        }
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.7); }
+            70% { box-shadow: 0 0 0 15px rgba(76, 175, 80, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0); }
+        }
+        .spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: #fff;
+            animation: spin 1s ease-in-out infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        .updating {
+            animation: blink 1s infinite;
+        }
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🏠 Smart Home Control</h1>
+        <div class="subtitle">Real-time MQTT IoT System with Energy Monitoring</div>
+        <div class="ssl-badge">🔒 SSL/TLS Encrypted Connection (Port 8084)</div>
+
+        <div id="connectionStatus" class="connection-status disconnected">
+            <span class="spinner"></span> Connecting to MQTT Broker...
+        </div>
+
+        <!-- PZEM Energy Monitor Section -->
+        <div class="pzem-section">
+            <h2>⚡ Energy Monitor (PZEM-004T)</h2>
+            <div class="pzem-grid">
+                <div class="pzem-card">
+                    <div class="pzem-label">⚡ Voltage</div>
+                    <div class="pzem-value" id="pzemVoltage">--</div>
+                    <div class="pzem-unit">Volts (V)</div>
+                </div>
+                <div class="pzem-card">
+                    <div class="pzem-label">🔌 Current</div>
+                    <div class="pzem-value" id="pzemCurrent">--</div>
+                    <div class="pzem-unit">Amperes (A)</div>
+                </div>
+                <div class="pzem-card">
+                    <div class="pzem-label">💪 Power</div>
+                    <div class="pzem-value" id="pzemPower">--</div>
+                    <div class="pzem-unit">Watts (W)</div>
+                </div>
+                <div class="pzem-card">
+                    <div class="pzem-label">📊 Energy</div>
+                    <div class="pzem-value" id="pzemEnergy">--</div>
+                    <div class="pzem-unit">kWh</div>
+                </div>
+                <div class="pzem-card">
+                    <div class="pzem-label">🔄 Frequency</div>
+                    <div class="pzem-value" id="pzemFrequency">--</div>
+                    <div class="pzem-unit">Hertz (Hz)</div>
+                </div>
+                <div class="pzem-card">
+                    <div class="pzem-label">📈 Power Factor</div>
+                    <div class="pzem-value" id="pzemPF">--</div>
+                    <div class="pzem-unit">Ratio</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="mode-section">
+            <h2>⚙️ Control Mode</h2>
+            <div id="modeToggle" class="mode-toggle" onclick="toggleMode()">
+                <div class="mode-slider">MANUAL</div>
+            </div>
+            <div class="mode-indicator" id="modeIndicator">Current Mode: Manual Control</div>
+        </div>
+
+        <div class="rooms-container">
+            <div class="room-card">
+                <h3>💡 Room 1</h3>
+                <div class="relay-control">
+                    <button id="relay1Btn" class="relay-button off" onclick="toggleRelay(1)">Turn ON</button>
+                    <div class="status-text" id="relay1Status">Status: OFF</div>
+                </div>
+            </div>
+
+            <div class="room-card">
+                <h3>💡 Room 2</h3>
+                <div class="relay-control">
+                    <button id="relay2Btn" class="relay-button off" onclick="toggleRelay(2)">Turn ON</button>
+                    <div class="status-text" id="relay2Status">Status: OFF</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="info-box">
+            ℹ️ Real-time energy monitoring with PZEM-004T sensor • SSL/TLS encrypted connection
+        </div>
+    </div>
+
+    <script>
+        // MQTT Configuration - SSL PORT 8084
+        const brokerUrl = 'wss://q02b2b22.ala.us-east-1.emqxsl.com:8084/mqtt';
+        const options = {
+            clientId: 'web_' + Math.random().toString(16).substr(2, 8),
+            username: 'santh123',
+            password: 'santh123',
+            clean: true,
+            reconnectPeriod: 1000,
+        };
+
+        let currentMode = 'manual';
+        let relay1State = false;
+        let relay2State = false;
+
+        console.log('╔════════════════════════════════════════╗');
+        console.log('║   SMART HOME WEB CONTROL v4.0          ║');
+        console.log('║   WITH PZEM ENERGY MONITORING          ║');
+        console.log('╚════════════════════════════════════════╝');
+        console.log('🔒 Connecting to SSL MQTT...');
+        console.log('Broker:', brokerUrl);
+        console.log('Client:', options.clientId);
+
+        const client = mqtt.connect(brokerUrl, options);
+
+        client.on('connect', function () {
+            console.log('✅ MQTT Connected (SSL)!');
+            document.getElementById('connectionStatus').className = 'connection-status connected';
+            document.getElementById('connectionStatus').innerHTML = '✓ Connected via SSL/TLS';
+
+            client.subscribe('home/#', function (err) {
+                if (!err) {
+                    console.log('✓ Subscribed to home/#');
+                    console.log('📊 Listening for PZEM data...');
+                }
+            });
+        });
+
+        client.on('disconnect', function () {
+            console.log('✗ Disconnected');
+            document.getElementById('connectionStatus').className = 'connection-status disconnected';
+            document.getElementById('connectionStatus').innerHTML = '✗ Disconnected';
+        });
+
+        client.on('reconnect', function () {
+            console.log('🔄 Reconnecting...');
+            document.getElementById('connectionStatus').className = 'connection-status disconnected';
+            document.getElementById('connectionStatus').innerHTML = '<span class="spinner"></span> Reconnecting...';
+        });
+
+        client.on('error', function (error) {
+            console.error('❌ Error:', error);
+        });
+
+        client.on('message', function (topic, message) {
+            const msg = message.toString();
+            console.log('📨', topic, '=', msg);
+
+            // Handle Mode
+            if (topic === 'home/mode/state') {
+                currentMode = msg;
+                updateModeUI();
+            }
+
+            // Handle Relays
+            if (topic === 'home/room1/state') {
+                relay1State = (msg === 'ON');
+                updateRelayUI(1, relay1State);
+            }
+            if (topic === 'home/room2/state') {
+                relay2State = (msg === 'ON');
+                updateRelayUI(2, relay2State);
+            }
+
+            // Handle PZEM Data
+            if (topic === 'home/pzem/voltage') {
+                updatePzemValue('pzemVoltage', parseFloat(msg).toFixed(2));
+            }
+            if (topic === 'home/pzem/current') {
+                updatePzemValue('pzemCurrent', parseFloat(msg).toFixed(3));
+            }
+            if (topic === 'home/pzem/power') {
+                updatePzemValue('pzemPower', parseFloat(msg).toFixed(2));
+            }
+            if (topic === 'home/pzem/energy') {
+                updatePzemValue('pzemEnergy', parseFloat(msg).toFixed(3));
+            }
+            if (topic === 'home/pzem/frequency') {
+                updatePzemValue('pzemFrequency', parseFloat(msg).toFixed(1));
+            }
+            if (topic === 'home/pzem/powerfactor') {
+                updatePzemValue('pzemPF', parseFloat(msg).toFixed(2));
+            }
+        });
+
+        function updatePzemValue(elementId, value) {
+            const element = document.getElementById(elementId);
+            element.textContent = value;
+            element.classList.add('updating');
+            setTimeout(() => {
+                element.classList.remove('updating');
+            }, 500);
+        }
+
+        function toggleMode() {
+            const newMode = (currentMode === 'manual') ? 'auto' : 'manual';
+            console.log('🔄 Mode:', currentMode, '→', newMode);
+            client.publish('home/mode', newMode, {retain: true});
+        }
+
+        function updateModeUI() {
+            const toggle = document.getElementById('modeToggle');
+            const slider = toggle.querySelector('.mode-slider');
+            
+            if (currentMode === 'auto') {
+                toggle.classList.add('auto');
+                slider.textContent = 'AUTO';
+                document.getElementById('relay1Btn').disabled = true;
+                document.getElementById('relay2Btn').disabled = true;
+                console.log('🤖 AUTO mode');
+            } else {
+                toggle.classList.remove('auto');
+                slider.textContent = 'MANUAL';
+                document.getElementById('relay1Btn').disabled = false;
+                document.getElementById('relay2Btn').disabled = false;
+                console.log('👆 MANUAL mode');
+            }
+        }
+
+        function toggleRelay(relayNum) {
+            if (currentMode !== 'manual') {
+                alert('⚠️ Switch to MANUAL mode first!');
+                return;
+            }
+
+            let topic = relayNum === 1 ? 'home/room1/cmd' : 'home/room2/cmd';
+            let state = relayNum === 1 ? relay1State : relay2State;
+            let newState = !state ? 'ON' : 'OFF';
+            
+            console.log('💡 Relay', relayNum, '→', newState);
+            client.publish(topic, newState);
+        }
+
+        function updateRelayUI(relayNum, isOn) {
+            const btn = document.getElementById(`relay${relayNum}Btn`);
+            const status = document.getElementById(`relay${relayNum}Status`);
+
+            if (isOn) {
+                btn.className = 'relay-button on pulse';
+                btn.textContent = 'Turn OFF';
+                status.textContent = 'Status: ON ✓';
+            } else {
+                btn.className = 'relay-button off';
+                btn.textContent = 'Turn ON';
+                status.textContent = 'Status: OFF';
+            }
+        }
+
+        updateModeUI();
+
+        // Log PZEM data every 10 seconds
+        setInterval(function() {
+            if (client.connected) {
+                console.log('⚡ PZEM Monitor:');
+                console.log('  V:', document.getElementById('pzemVoltage').textContent);
+                console.log('  A:', document.getElementById('pzemCurrent').textContent);
+                console.log('  W:', document.getElementById('pzemPower').textContent);
+                console.log('  kWh:', document.getElementById('pzemEnergy').textContent);
+            }
+        }, 10000);
+    </script>
+</body>
+</html>

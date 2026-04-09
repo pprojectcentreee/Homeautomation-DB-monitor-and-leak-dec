@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NEXUS GRID — Smart Distribution & Leakage Detection</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg-void:       #020408;
+      --bg-deep:       #050c14;
+      --bg-panel:      #07111d;
+      --bg-card:       #0a1828;
+      --bg-card-hover: #0d2035;
+      --border:        #0e2d47;
+      --border-glow:   #00aaff33;
+      --accent-cyan:   #00d4ff;
+      --accent-blue:   #0077ff;
+      --accent-teal:   #00ffcc;
+      --accent-amber:  #ffaa00;
+      --accent-red:    #ff3355;
+      --accent-green:  #00ff88;
+      --accent-purple: #7700ff;
+      --text-primary:  #e0f4ff;
+      --text-secondary:#7ab5d4;
+      --text-dim:      #3a6a88;
+      --text-mono:     #00d4ff;
+      --glow-cyan:     0 0 20px #00d4ff66, 0 0 60px #00d4ff22;
+      --glow-amber:    0 0 20px #ffaa0066;
+      --glow-red:      0 0 20px #ff335566;
+      --glow-green:    0 0 20px #00ff8866;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 16px; scroll-behavior: smooth; }
+    body {
+      background: var(--bg-void);
+      color: var(--text-primary);
+      font-family: 'Rajdhani', sans-serif;
+      font-weight: 400;
+      min-height: 100vh;
+      overflow-x: hidden;
+      cursor: crosshair;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0,212,255,.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,212,255,.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      animation: gridScroll 20s linear infinite;
+      pointer-events: none;
+      z-index: 0;
+    }
+    @keyframes gridScroll {
+      from { background-position: 0 0; }
+      to   { background-position: 40px 40px; }
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg, transparent, transparent 2px,
+        rgba(0,0,0,.18) 2px, rgba(0,0,0,.18) 4px
+      );
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .corner { position: fixed; width: 60px; height: 60px; z-index: 10; }
+    .corner::before, .corner::after { content: ''; position: absolute; background: var(--accent-cyan); }
+    .corner::before { width: 2px; height: 40px; }
+    .corner::after  { width: 40px; height: 2px; }
+    .corner-tl { top: 12px; left: 12px; }
+    .corner-tr { top: 12px; right: 12px; transform: scaleX(-1); }
+    .corner-bl { bottom: 12px; left: 12px; transform: scaleY(-1); }
+    .corner-br { bottom: 12px; right: 12px; transform: scale(-1); }
+
+    .statusbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 36px;
+      background: linear-gradient(90deg, #020d18ee, #030f1eee, #020d18ee);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      z-index: 100;
+      backdrop-filter: blur(8px);
+    }
+    .statusbar-left, .statusbar-right {
+      display: flex; align-items: center; gap: 20px;
+    }
+    .status-item {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 10px;
+      color: var(--text-dim);
+      display: flex; align-items: center; gap: 6px;
+      text-transform: uppercase; letter-spacing: 1px;
+    }
+    .status-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: var(--glow-green);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    .status-dot.warn { background: var(--accent-amber); box-shadow: var(--glow-amber); }
+    .status-dot.crit { background: var(--accent-red);   box-shadow: var(--glow-red);   animation: blinkRed 0.5s step-end infinite; }
+    @keyframes blinkRed { 0%,100%{opacity:1} 50%{opacity:0} }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(.8)} }
+
+    .sys-clock {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      color: var(--accent-cyan);
+      letter-spacing: 2px;
+    }
+
+    #app {
+      position: relative;
+      z-index: 2;
+      min-height: 100vh;
+      padding: 52px 0 40px;
+    }
+
+    .hero {
+      text-align: center;
+      padding: 48px 20px 32px;
+      position: relative;
+    }
+    .hero-eyebrow {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 6px;
+      color: var(--accent-cyan);
+      text-transform: uppercase;
+      margin-bottom: 16px;
+      animation: fadeSlideDown .8s ease both;
+    }
+    .hero-title {
+      font-family: 'Orbitron', sans-serif;
+      font-weight: 900;
+      font-size: clamp(2rem, 6vw, 4.5rem);
+      line-height: 1.05;
+      letter-spacing: -1px;
+      background: linear-gradient(135deg, #fff 0%, var(--accent-cyan) 50%, var(--accent-blue) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      animation: fadeSlideDown .8s .1s ease both;
+      position: relative;
+    }
+    .hero-title span {
+      display: block;
+      font-size: .55em;
+      font-weight: 600;
+      letter-spacing: 4px;
+      background: linear-gradient(90deg, var(--accent-teal), var(--accent-cyan));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-top: 4px;
+    }
+    .hero-subtitle {
+      font-size: 14px;
+      color: var(--text-secondary);
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      margin-top: 12px;
+      animation: fadeSlideDown .8s .2s ease both;
+    }
+
+    .divider {
+      height: 1px;
+      margin: 0 auto 32px;
+      max-width: 900px;
+      background: linear-gradient(90deg, transparent, var(--accent-cyan), var(--accent-blue), transparent);
+      box-shadow: 0 0 12px var(--accent-cyan);
+      animation: fadeSlideDown .8s .3s ease both;
+    }
+
+    .metrics-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      padding: 0 20px 36px;
+      animation: fadeSlideDown .8s .35s ease both;
+    }
+    .metric-chip {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      position: relative;
+      overflow: hidden;
+      transition: border-color .3s;
+    }
+    .metric-chip::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(0,212,255,0.03), transparent);
+      opacity: 0;
+      transition: opacity .3s;
+    }
+    .metric-chip:hover { border-color: var(--accent-cyan); }
+    .metric-chip:hover::before { opacity: 1; }
+    .metric-chip-label {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 9px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+    .metric-chip-val {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      text-shadow: var(--glow-cyan);
+      transition: opacity 0.2s;
+    }
+    .metric-chip-val.ok  { color: var(--accent-green); text-shadow: var(--glow-green); }
+    .metric-chip-val.warn{ color: var(--accent-amber); text-shadow: var(--glow-amber); }
+    .metric-chip-val.bad { color: var(--accent-red);   text-shadow: var(--glow-red); }
+
+    .nav-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+      padding: 0 28px 40px;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    .nav-card {
+      position: relative;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+      text-decoration: none;
+      color: inherit;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      transition: transform .25s, border-color .25s, box-shadow .25s;
+      animation: cardReveal .7s ease both;
+      cursor: pointer;
+    }
+    .nav-card:nth-child(1) { animation-delay: .4s; }
+    .nav-card:nth-child(2) { animation-delay: .5s; }
+    .nav-card:nth-child(3) { animation-delay: .6s; }
+    .nav-card:nth-child(4) { animation-delay: .7s; }
+    .nav-card:nth-child(5) { animation-delay: .8s; }
+
+    @keyframes cardReveal {
+      from { opacity:0; transform:translateY(30px) scale(.97); }
+      to   { opacity:1; transform:translateY(0) scale(1); }
+    }
+
+    .nav-card:hover {
+      transform: translateY(-4px) scale(1.01);
+      border-color: var(--card-accent, var(--accent-cyan));
+      box-shadow: 0 0 30px var(--card-glow, rgba(0,212,255,.2)), inset 0 0 30px rgba(0,212,255,.03);
+    }
+
+    .nav-card-bar {
+      height: 3px;
+      background: linear-gradient(90deg, var(--card-accent, var(--accent-cyan)), transparent);
+      box-shadow: 0 0 10px var(--card-accent, var(--accent-cyan));
+    }
+
+    .nav-card::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 0;
+      height: 60px;
+      background: linear-gradient(to bottom, transparent, rgba(0,212,255,.04), transparent);
+      top: -60px;
+      transition: none;
+    }
+    .nav-card:hover::after {
+      animation: scanSlide .6s ease forwards;
+    }
+    @keyframes scanSlide {
+      from { top: -60px; }
+      to   { top: 110%; }
+    }
+
+    .nav-card-inner {
+      padding: 24px 24px 20px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .nav-card-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .nav-icon {
+      width: 52px; height: 52px;
+      flex-shrink: 0;
+      position: relative;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .nav-icon::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border: 1px solid var(--card-accent, var(--accent-cyan));
+      transform: rotate(45deg);
+      opacity: .5;
+      transition: opacity .3s, transform .3s;
+    }
+    .nav-card:hover .nav-icon::before {
+      opacity: 1;
+      transform: rotate(45deg) scale(1.1);
+    }
+    .nav-icon svg {
+      width: 26px; height: 26px;
+      fill: none;
+      stroke: var(--card-accent, var(--accent-cyan));
+      stroke-width: 1.5;
+      filter: drop-shadow(0 0 6px var(--card-accent, var(--accent-cyan)));
+    }
+
+    .nav-card-title-block { flex: 1; }
+    .nav-card-tag {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 3px;
+      color: var(--card-accent, var(--accent-cyan));
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .nav-card-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 1px;
+      line-height: 1.3;
+    }
+
+    .nav-card-desc {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.6;
+      letter-spacing: .3px;
+    }
+
+    .nav-card-stats {
+      display: flex;
+      gap: 16px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .card-stat { flex: 1; }
+    .card-stat-label {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 8px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+    }
+    .card-stat-val {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--card-accent, var(--accent-cyan));
+      margin-top: 2px;
+      transition: opacity 0.2s;
+    }
+    .card-stat-val.ok   { color: var(--accent-green); }
+    .card-stat-val.warn { color: var(--accent-amber); }
+
+    .nav-card-footer {
+      padding: 10px 24px;
+      background: #ffffff05;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .nav-card-enter {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 10px;
+      color: var(--card-accent, var(--accent-cyan));
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .nav-card-enter svg {
+      width: 14px; height: 14px;
+      stroke: currentColor; fill: none;
+      stroke-width: 2;
+      transition: transform .3s;
+    }
+    .nav-card:hover .nav-card-enter svg { transform: translateX(4px); }
+
+    .nav-card-status {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 1px;
+      color: var(--text-dim);
+      display: flex; align-items: center; gap: 5px;
+    }
+
+    .section-label {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 5px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      padding: 0 28px 14px;
+      max-width: 1400px;
+      margin: 0 auto;
+      animation: fadeSlideDown .8s .38s ease both;
+    }
+
+    .ticker-wrap {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      height: 30px;
+      background: #020d18ee;
+      border-top: 1px solid var(--border);
+      overflow: hidden;
+      z-index: 100;
+      backdrop-filter: blur(8px);
+    }
+    .ticker-track {
+      display: flex;
+      align-items: center;
+      height: 100%;
+      white-space: nowrap;
+      animation: tickerScroll 35s linear infinite;
+    }
+    .ticker-item {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 2px;
+      color: var(--text-dim);
+      padding: 0 36px;
+    }
+    .ticker-item span { color: var(--accent-cyan); }
+    .ticker-item.ok  span { color: var(--accent-green); }
+    .ticker-item.warn span { color: var(--accent-amber); }
+    .ticker-item.crit span { color: var(--accent-red); }
+    @keyframes tickerScroll {
+      from { transform: translateX(100vw); }
+      to   { transform: translateX(-100%); }
+    }
+
+    .alert-banner {
+      margin: 0 28px 20px;
+      max-width: 1344px;
+      margin-left: auto;
+      margin-right: auto;
+      padding: 12px 20px;
+      background: #ff335508;
+      border: 1px solid #ff335533;
+      border-left: 3px solid var(--accent-red);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      border-radius: 2px;
+      animation: fadeSlideDown .8s .36s ease both;
+    }
+    .alert-banner svg { width:16px;height:16px; stroke:var(--accent-red); fill:none; stroke-width:2; flex-shrink:0; }
+    .alert-text { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--accent-red); letter-spacing:1.5px; }
+    .alert-time { margin-left:auto; font-family:'Share Tech Mono',monospace; font-size:9px; color:var(--text-dim); letter-spacing:1px; }
+    .alert-blink { animation: blinkRed .7s step-end infinite; }
+
+    .power-ring {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 700px; height: 700px;
+      border-radius: 50%;
+      border: 1px solid rgba(0,212,255,.04);
+      box-shadow: 0 0 80px rgba(0,212,255,.03) inset;
+      pointer-events: none;
+      z-index: 0;
+      animation: ringPulse 6s ease-in-out infinite;
+    }
+    .power-ring::before {
+      content: '';
+      position: absolute;
+      inset: 20px;
+      border-radius: 50%;
+      border: 1px solid rgba(0,212,255,.06);
+    }
+    @keyframes ringPulse {
+      0%,100%{ opacity:.4; transform:translate(-50%,-50%) scale(1); }
+      50%    { opacity:1;  transform:translate(-50%,-50%) scale(1.03); }
+    }
+
+    @keyframes fadeSlideDown {
+      from { opacity:0; transform:translateY(-16px); }
+      to   { opacity:1; transform:translateY(0); }
+    }
+
+    /* Firebase loading indicator */
+    .fb-loading {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border: 1px solid var(--accent-cyan);
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin .6s linear infinite;
+      vertical-align: middle;
+      margin-right: 4px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 600px) {
+      .nav-grid { padding: 0 12px 40px; gap: 12px; }
+      .hero { padding: 40px 12px 24px; }
+      .metrics-strip { padding: 0 12px 24px; }
+      .alert-banner { margin: 0 12px 16px; }
+      .section-label { padding: 0 12px 12px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="corner corner-tl"></div>
+  <div class="corner corner-tr"></div>
+  <div class="corner corner-bl"></div>
+  <div class="corner corner-br"></div>
+
+  <div class="power-ring"></div>
+
+  <!-- Status Bar -->
+  <header class="statusbar">
+    <div class="statusbar-left">
+      <div class="status-item"><div class="status-dot"></div> GRID ONLINE</div>
+      <div class="status-item"><div class="status-dot"></div> SENSORS ACTIVE</div>
+      <div class="status-item" id="sb-room2-warn" style="display:none;"><div class="status-dot warn"></div> ROOM 2 WARNING</div>
+      <div class="status-item" id="sb-leakage-crit" style="display:none;"><div class="status-dot crit"></div> LEAKAGE DETECTED</div>
+    </div>
+    <div class="statusbar-right">
+      <div class="status-item">SYS v4.2.1</div>
+      <div class="sys-clock" id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <div id="app">
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-eyebrow">⬡ NEXUS GRID COMMAND INTERFACE ⬡</div>
+      <h1 class="hero-title">
+        SMART DISTRIBUTION
+        <span>MONITORING &amp; LEAKAGE DETECTION BOARD</span>
+      </h1>
+      <p class="hero-subtitle">Integrated Power Intelligence Platform · Real-Time Control · AI-Assisted Analysis</p>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- Live Metrics Strip — Section 1: from Firebase home/ -->
+    <div class="metrics-strip">
+      <div class="metric-chip">
+        <div>
+          <div class="metric-chip-label">Total Load</div>
+          <div class="metric-chip-val" id="m-load"><span class="fb-loading"></span>—</div>
+        </div>
+      </div>
+      <div class="metric-chip">
+        <div>
+          <div class="metric-chip-label">Grid Voltage</div>
+          <div class="metric-chip-val ok" id="m-voltage"><span class="fb-loading"></span>—</div>
+        </div>
+      </div>
+      <div class="metric-chip">
+        <div>
+          <div class="metric-chip-label">Leakage Current</div>
+          <div class="metric-chip-val" id="m-leakage"><span class="fb-loading"></span>—</div>
+        </div>
+      </div>
+      <div class="metric-chip">
+        <div>
+          <div class="metric-chip-label">Power Factor</div>
+          <div class="metric-chip-val" id="m-pf"><span class="fb-loading"></span>—</div>
+        </div>
+      </div>
+      <div class="metric-chip">
+        <div>
+          <div class="metric-chip-label">Freq</div>
+          <div class="metric-chip-val ok" id="m-freq"><span class="fb-loading"></span>—</div>
+        </div>
+      </div>
+      <div class="metric-chip">
+        <div>
+          <div class="metric-chip-label">Today kWh</div>
+          <div class="metric-chip-val" id="m-kwh"><span class="fb-loading"></span>—</div>
+        </div>
+      </div>
+      <div class="metric-chip">
+        <div>
+          <div class="metric-chip-label">Zones Online</div>
+          <div class="metric-chip-val ok" id="m-zones"><span class="fb-loading"></span>—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Alert Banner -->
+    <div class="alert-banner" id="alert-banner">
+      <svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <div class="alert-text" id="alert-text"><span class="alert-blink">⬥</span> <span id="alert-msg">Loading alerts...</span></div>
+      <div class="alert-time" id="alertTime">TODAY --:--:--</div>
+    </div>
+
+    <div class="section-label">// Navigation Modules — Select Subsystem</div>
+
+    <!-- Navigation Grid -->
+    <div class="nav-grid">
+
+      <!-- MODULE 01 · Control System — from Firebase control/ -->
+      <a href="controlsys.html" class="nav-card" style="--card-accent:#00d4ff; --card-glow:rgba(0,212,255,.25);">
+        <div class="nav-card-bar"></div>
+        <div class="nav-card-inner">
+          <div class="nav-card-head">
+            <div class="nav-icon">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 010 14.14M4.93 4.93a10 10 0 000 14.14M15.54 8.46a5 5 0 010 7.07M8.46 8.46a5 5 0 000 7.07"/></svg>
+            </div>
+            <div class="nav-card-title-block">
+              <div class="nav-card-tag">MODULE 01</div>
+              <div class="nav-card-title">CONTROL SYSTEM</div>
+            </div>
+          </div>
+          <div class="nav-card-desc">
+            Central command interface for distribution switching, breaker management, relay control, and automated protection sequence initiation.
+          </div>
+          <div class="nav-card-stats">
+            <div class="card-stat">
+              <div class="card-stat-label">Breakers</div>
+              <div class="card-stat-val ok" id="c-breakers">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Relays Active</div>
+              <div class="card-stat-val" id="c-relay">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Auto Mode</div>
+              <div class="card-stat-val ok" id="c-auto">—</div>
+            </div>
+          </div>
+        </div>
+        <div class="nav-card-footer">
+          <div class="nav-card-enter">Enter Module <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+          <div class="nav-card-status"><div class="status-dot" style="width:5px;height:5px;"></div> ONLINE</div>
+        </div>
+      </a>
+
+      <!-- MODULE 02 · Room 1 — from Firebase room1/ -->
+      <a href="room1.html" class="nav-card" style="--card-accent:#00ffcc; --card-glow:rgba(0,255,204,.25);">
+        <div class="nav-card-bar"></div>
+        <div class="nav-card-inner">
+          <div class="nav-card-head">
+            <div class="nav-icon">
+              <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7 10h2M15 10h2M11 10h2"/></svg>
+            </div>
+            <div class="nav-card-title-block">
+              <div class="nav-card-tag">MODULE 02</div>
+              <div class="nav-card-title">ROOM 1 — ZONE A</div>
+            </div>
+          </div>
+          <div class="nav-card-desc">
+            Real-time monitoring for Room 1 distribution zone. Load balancing, socket group control, individual circuit telemetry and fault isolation.
+          </div>
+          <div class="nav-card-stats">
+            <div class="card-stat">
+              <div class="card-stat-label">Load</div>
+              <div class="card-stat-val ok" id="r1-load">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Current</div>
+              <div class="card-stat-val" id="r1-current">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Status</div>
+              <div class="card-stat-val ok" id="r1-status">—</div>
+            </div>
+          </div>
+        </div>
+        <div class="nav-card-footer">
+          <div class="nav-card-enter">Enter Module <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+          <div class="nav-card-status"><div class="status-dot" id="r1-dot" style="width:5px;height:5px;background:var(--accent-green);"></div> <span id="r1-footer-status">—</span></div>
+        </div>
+      </a>
+
+      <!-- MODULE 03 · Room 2 — from Firebase room2/ -->
+      <a href="room2.html" class="nav-card" style="--card-accent:#ffaa00; --card-glow:rgba(255,170,0,.25);">
+        <div class="nav-card-bar"></div>
+        <div class="nav-card-inner">
+          <div class="nav-card-head">
+            <div class="nav-icon">
+              <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7 7h4v4H7zM13 7h4v4h-4z"/></svg>
+            </div>
+            <div class="nav-card-title-block">
+              <div class="nav-card-tag">MODULE 03</div>
+              <div class="nav-card-title">ROOM 2 — ZONE B</div>
+            </div>
+          </div>
+          <div class="nav-card-desc">
+            Zone B distribution monitoring. Leakage detection on sub-circuits. Fault analysis, isolation commands, and safety interlock status.
+          </div>
+          <div class="nav-card-stats">
+            <div class="card-stat">
+              <div class="card-stat-label">Load</div>
+              <div class="card-stat-val warn" id="r2-load">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Current</div>
+              <div class="card-stat-val warn" id="r2-current">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Status</div>
+              <div class="card-stat-val warn" id="r2-status">—</div>
+            </div>
+          </div>
+        </div>
+        <div class="nav-card-footer">
+          <div class="nav-card-enter">Enter Module <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+          <div class="nav-card-status"><div class="status-dot warn" id="r2-dot" style="width:5px;height:5px;"></div> <span id="r2-footer-status">—</span></div>
+        </div>
+      </a>
+
+      <!-- MODULE 04 · Energy Analytics — from Firebase analytics/ -->
+      <a href="energy.html" class="nav-card" style="--card-accent:#7700ff; --card-glow:rgba(119,0,255,.25);">
+        <div class="nav-card-bar"></div>
+        <div class="nav-card-inner">
+          <div class="nav-card-head">
+            <div class="nav-icon">
+              <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            </div>
+            <div class="nav-card-title-block">
+              <div class="nav-card-tag">MODULE 04</div>
+              <div class="nav-card-title">ENERGY ANALYTICS</div>
+            </div>
+          </div>
+          <div class="nav-card-desc">
+            Consumption trends, peak demand analysis, power factor correction, carbon footprint metrics, and predictive load forecasting engine.
+          </div>
+          <div class="nav-card-stats">
+            <div class="card-stat">
+              <div class="card-stat-label">Today</div>
+              <div class="card-stat-val" style="color:#7700ff;" id="e-today">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Month</div>
+              <div class="card-stat-val" style="color:#7700ff;" id="e-month">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Efficiency</div>
+              <div class="card-stat-val ok" id="e-efficiency">—</div>
+            </div>
+          </div>
+        </div>
+        <div class="nav-card-footer">
+          <div class="nav-card-enter">Enter Module <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+          <div class="nav-card-status"><div class="status-dot" style="width:5px;height:5px;background:#7700ff;box-shadow:0 0 8px #7700ff;"></div> ONLINE</div>
+        </div>
+      </a>
+
+      <!-- MODULE 05 · Smart Grid / Solar PV — from Firebase grid/ -->
+      <a href="smartgrid.html" class="nav-card" style="--card-accent:#00d4ff; --card-glow:rgba(0,212,255,.25);">
+        <div class="nav-card-bar"></div>
+        <div class="nav-card-inner">
+          <div class="nav-card-head">
+            <div class="nav-icon">
+              <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            </div>
+            <div class="nav-card-title-block">
+              <div class="nav-card-tag">MODULE 05</div>
+              <div class="nav-card-title">SMART GRID TOPOLOGY</div>
+            </div>
+          </div>
+          <div class="nav-card-desc">
+            Solar/PV generation monitoring, grid import/export balance, node health, feeder switching states and grid resilience scoring.
+          </div>
+          <div class="nav-card-stats">
+            <div class="card-stat">
+              <div class="card-stat-label">Solar / PV</div>
+              <div class="card-stat-val ok" id="g-solar">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">PV Power</div>
+              <div class="card-stat-val ok" id="g-pv">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Grid Status</div>
+              <div class="card-stat-val ok" id="g-status">—</div>
+            </div>
+          </div>
+        </div>
+        <div class="nav-card-footer">
+          <div class="nav-card-enter">Enter Module <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+          <div class="nav-card-status"><div class="status-dot" id="g-dot" style="width:5px;height:5px;"></div> <span id="g-footer-status">ONLINE</span></div>
+        </div>
+      </a>
+
+      <!-- MODULE 06 · System Settings — from Firebase alert/ -->
+      <a href="settings.html" class="nav-card" style="--card-accent:#ff3355; --card-glow:rgba(255,51,85,.25);">
+        <div class="nav-card-bar"></div>
+        <div class="nav-card-inner">
+          <div class="nav-card-head">
+            <div class="nav-icon">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+            </div>
+            <div class="nav-card-title-block">
+              <div class="nav-card-tag">MODULE 06</div>
+              <div class="nav-card-title">SYSTEM SETTINGS</div>
+            </div>
+          </div>
+          <div class="nav-card-desc">
+            Threshold configuration, alert routing, sensor calibration, user access management, communication protocol settings and system diagnostics.
+          </div>
+          <div class="nav-card-stats">
+            <div class="card-stat">
+              <div class="card-stat-label">Alert Count</div>
+              <div class="card-stat-val" style="color:#ff3355;" id="s-alerts">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">Alert Status</div>
+              <div class="card-stat-val" style="color:#ff3355;" id="s-alert-status">—</div>
+            </div>
+            <div class="card-stat">
+              <div class="card-stat-label">System</div>
+              <div class="card-stat-val ok" id="s-system">READY</div>
+            </div>
+          </div>
+        </div>
+        <div class="nav-card-footer">
+          <div class="nav-card-enter">Enter Module <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+          <div class="nav-card-status"><div class="status-dot" id="s-dot" style="width:5px;height:5px;background:var(--accent-red);box-shadow:var(--glow-red);"></div> <span id="s-footer-status">—</span></div>
+        </div>
+      </a>
+
+    </div><!-- /nav-grid -->
+
+  </div><!-- /app -->
+
+  <!-- Ticker -->
+  <div class="ticker-wrap">
+    <div class="ticker-track" id="ticker-track">
+      <div class="ticker-item ok">GRID STATUS <span>CONNECTING...</span></div>
+      <div class="ticker-item">FIREBASE <span>INITIALIZING</span></div>
+    </div>
+  </div>
+
+  <!-- Firebase SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+    // ── Firebase Config ──
+    const firebaseConfig = {
+      apiKey: "AIzaSyDO40IzljQOkhmbUrjVdPcjMrUQhk1gbO4",
+      authDomain: "automation-6023d.firebaseapp.com",
+      databaseURL: "https://automation-6023d-default-rtdb.firebaseio.com",
+      projectId: "automation-6023d",
+      storageBucket: "automation-6023d.firebasestorage.app",
+      messagingSenderId: "972728726298",
+      appId: "1:972728726298:web:81da3dbfc45f2a601f72a3"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // ── Helper: set text, remove loading spinner ──
+    function setVal(id, text, cls) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = text;
+      if (cls) {
+        el.className = el.className.replace(/\b(ok|warn|bad)\b/g, '').trim();
+        el.classList.add(cls);
+      }
+    }
+
+    // ── Clock ──
+    function tick() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2,'0');
+      const mm = String(now.getMinutes()).padStart(2,'0');
+      const ss = String(now.getSeconds()).padStart(2,'0');
+      document.getElementById('clock').textContent = `${hh}:${mm}:${ss}`;
+    }
+    tick();
+    setInterval(tick, 1000);
+
+    // ── Alert time ──
+    (function(){
+      const el = document.getElementById('alertTime');
+      const d = new Date();
+      const pad = n => String(n).padStart(2,'0');
+      el.textContent = `TODAY ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    })();
+
+    // ── Cursor glow trail ──
+    const trail = document.createElement('div');
+    trail.style.cssText = `
+      position:fixed; pointer-events:none; z-index:9999;
+      width:300px; height:300px; border-radius:50%;
+      background:radial-gradient(circle, rgba(0,212,255,.06) 0%, transparent 70%);
+      transform:translate(-50%,-50%);
+      transition:left .15s ease, top .15s ease;
+    `;
+    document.body.appendChild(trail);
+    document.addEventListener('mousemove', e => {
+      trail.style.left = e.clientX + 'px';
+      trail.style.top  = e.clientY + 'px';
+    });
+
+    // ══════════════════════════════════════════
+    // SECTION 1 — home/ → Live Metrics Strip
+    // ══════════════════════════════════════════
+    onValue(ref(db, 'home'), (snap) => {
+      const d = snap.val() || {};
+
+      // Total Load kW
+      const load = d['load kw'] ?? d.load_kw ?? d.load ?? '—';
+      setVal('m-load', `${load} kW`);
+
+      // Grid Voltage V
+      const volt = d['grid voltage v'] ?? d.grid_voltage ?? d.voltage ?? '—';
+      const voltNum = parseFloat(volt);
+      setVal('m-voltage', `${volt} V`, voltNum >= 210 && voltNum <= 250 ? 'ok' : 'warn');
+
+      // Leakage Current mA
+      const leak = d['leakage current ma'] ?? d.leakage_current ?? d.leakage ?? '—';
+      const leakNum = parseFloat(leak);
+      setVal('m-leakage', `${leak} mA ${leakNum > 5 ? '▲' : ''}`, leakNum > 10 ? 'bad' : leakNum > 5 ? 'warn' : 'ok');
+      // show statusbar leakage warning if high
+      document.getElementById('sb-leakage-crit').style.display = leakNum > 10 ? 'flex' : 'none';
+
+      // Power Factor
+      const pf = d['power factor'] ?? d.power_factor ?? d.pf ?? '—';
+      const pfNum = parseFloat(pf);
+      setVal('m-pf', `${pf}`, pfNum >= 0.9 ? 'ok' : pfNum >= 0.8 ? 'warn' : 'bad');
+
+      // Frequency Hz
+      const freq = d['frequency hz'] ?? d.frequency ?? d.freq ?? '—';
+      const freqNum = parseFloat(freq);
+      setVal('m-freq', `${freq} Hz`, freqNum >= 49.5 && freqNum <= 50.5 ? 'ok' : 'warn');
+
+      // Today kWh
+      const kwh = d['today kwh'] ?? d.today_kwh ?? d.kwh ?? '—';
+      setVal('m-kwh', `${kwh}`);
+
+      // Zone Online
+      const zones = d['zone online'] ?? d.zone_online ?? d.zones ?? '—';
+      setVal('m-zones', `${zones}`, 'ok');
+
+      // Update ticker with live home data
+      updateTicker(d);
+    });
+
+    function updateTicker(d) {
+      const track = document.getElementById('ticker-track');
+      const load  = d['load kw'] ?? d.load_kw ?? d.load ?? '—';
+      const volt  = d['grid voltage v'] ?? d.grid_voltage ?? '—';
+      const freq  = d['frequency hz'] ?? d.frequency ?? '—';
+      const kwh   = d['today kwh'] ?? d.today_kwh ?? '—';
+      const pf    = d['power factor'] ?? d.power_factor ?? '—';
+      const leak  = d['leakage current ma'] ?? d.leakage_current ?? '—';
+      const leakNum = parseFloat(leak);
+
+      track.innerHTML = `
+        <div class="ticker-item ok">GRID STATUS <span>LIVE</span></div>
+        <div class="ticker-item">TOTAL LOAD <span>${load} kW</span></div>
+        <div class="ticker-item">GRID VOLTAGE <span>${volt} V</span></div>
+        <div class="ticker-item">FREQUENCY <span>${freq} Hz</span></div>
+        <div class="ticker-item">ENERGY TODAY <span>${kwh} kWh</span></div>
+        <div class="ticker-item ok">POWER FACTOR <span>${pf}</span></div>
+        <div class="ticker-item ${leakNum > 10 ? 'crit' : leakNum > 5 ? 'warn' : 'ok'}">LEAKAGE CURRENT <span>${leak} mA</span></div>
+        <div class="ticker-item ok">FIREBASE <span>CONNECTED</span></div>
+      `;
+    }
+
+    // ══════════════════════════════════════════
+    // MODULE 1 — control/ → Control System
+    // ══════════════════════════════════════════
+    onValue(ref(db, 'control'), (snap) => {
+      const d = snap.val() || {};
+      const breakers = d.breakers ?? d.Breakers ?? '—';
+      const relay    = d['relay active'] ?? d.relay_active ?? d.relay ?? '—';
+      const autoMode = d['auto mode'] ?? d.auto_mode ?? d.auto ?? '—';
+
+      setVal('c-breakers', `${breakers}`, 'ok');
+      setVal('c-relay', `${relay}`);
+      const autoStr = String(autoMode).toUpperCase();
+      setVal('c-auto', autoStr, autoStr === 'ON' || autoStr === 'TRUE' || autoStr === '1' ? 'ok' : 'warn');
+    });
+
+    // ══════════════════════════════════════════
+    // MODULE 2 — room1/ → Room 1
+    // ══════════════════════════════════════════
+    onValue(ref(db, 'room1'), (snap) => {
+      const d = snap.val() || {};
+      const load    = d.load ?? d['room1 load'] ?? d.room1_load ?? '—';
+      const current = d.current ?? d.Current ?? '—';
+      const status  = d.status ?? d.Status ?? '—';
+
+      setVal('r1-load',    `${load}`,    'ok');
+      setVal('r1-current', `${current} A`);
+
+      const stStr = String(status).toUpperCase();
+      const stCls = stStr === 'NORMAL' || stStr === 'OK' || stStr === 'ONLINE' ? 'ok'
+                  : stStr === 'WARNING' || stStr === 'WARN' ? 'warn' : '';
+      setVal('r1-status', stStr, stCls);
+
+      const footerEl = document.getElementById('r1-footer-status');
+      if (footerEl) footerEl.textContent = stStr;
+      const dot = document.getElementById('r1-dot');
+      if (dot) dot.style.background = stCls === 'ok' ? 'var(--accent-green)' : stCls === 'warn' ? 'var(--accent-amber)' : 'var(--accent-red)';
+
+      // Show statusbar room2 warning based on room2 status
+    });
+
+    // ══════════════════════════════════════════
+    // MODULE 3 — room2/ → Room 2
+    // ══════════════════════════════════════════
+    onValue(ref(db, 'room2'), (snap) => {
+      const d = snap.val() || {};
+      const load    = d.load ?? d['room2 load'] ?? d.room2_load ?? '—';
+      const current = d.current ?? d.Current ?? '—';
+      const status  = d.status ?? d.Status ?? '—';
+
+      const stStr = String(status).toUpperCase();
+      const isWarn = stStr === 'WARNING' || stStr === 'WARN';
+
+      setVal('r2-load',    `${load}`,    isWarn ? 'warn' : 'ok');
+      setVal('r2-current', `${current} A`, isWarn ? 'warn' : '');
+      setVal('r2-status',  stStr,         isWarn ? 'warn' : 'ok');
+
+      const footerEl = document.getElementById('r2-footer-status');
+      if (footerEl) footerEl.textContent = stStr;
+      const dot = document.getElementById('r2-dot');
+      if (dot) dot.style.background = isWarn ? 'var(--accent-amber)' : 'var(--accent-green)';
+
+      // Update statusbar
+      document.getElementById('sb-room2-warn').style.display = isWarn ? 'flex' : 'none';
+    });
+
+    // ══════════════════════════════════════════
+    // MODULE 4 — analytics/ → Energy Analytics
+    // ══════════════════════════════════════════
+    onValue(ref(db, 'analytics'), (snap) => {
+      const d = snap.val() || {};
+      const today      = d.today ?? d.Today ?? '—';
+      const month      = d.month ?? d.Month ?? '—';
+      const efficiency = d.efficiency ?? d.Efficiency ?? '—';
+
+      setVal('e-today',      `${today}`);
+      setVal('e-month',      `${month}`);
+      const effNum = parseFloat(efficiency);
+      setVal('e-efficiency', `${efficiency}${String(efficiency).includes('%') ? '' : '%'}`, effNum >= 90 ? 'ok' : effNum >= 75 ? 'warn' : 'bad');
+    });
+
+    // ══════════════════════════════════════════
+    // MODULE 5 — grid/ → Smart Grid / Solar PV
+    // ══════════════════════════════════════════
+    onValue(ref(db, 'grid'), (snap) => {
+      const d = snap.val() || {};
+      const solar  = d.solar ?? d.Solar ?? '—';
+      const pv     = d.pv    ?? d.PV    ?? d['pv status'] ?? '—';
+      const gStatus= d.status ?? d.Status ?? d.grid_status ?? '—';
+
+      const solarStr = String(solar).toUpperCase();
+      setVal('g-solar', solarStr, solarStr === 'ONLINE' || solarStr === 'ACTIVE' || solarStr === 'ON' ? 'ok' : 'warn');
+      setVal('g-pv', `${pv}`, 'ok');
+
+      const gStr = String(gStatus).toUpperCase();
+      setVal('g-status', gStr, gStr === 'STABLE' || gStr === 'ONLINE' || gStr === 'OK' ? 'ok' : 'warn');
+
+      const footerEl = document.getElementById('g-footer-status');
+      if (footerEl) footerEl.textContent = gStr || 'ONLINE';
+    });
+
+    // ══════════════════════════════════════════
+    // MODULE 6 — alert/ → System Settings
+    // ══════════════════════════════════════════
+    onValue(ref(db, 'alert'), (snap) => {
+      const d = snap.val() || {};
+      const alertCount  = d['alert count'] ?? d.alert_count ?? d.count ?? d.alerts ?? '—';
+      const alertStatus = d.status ?? d.Status ?? d.alert_status ?? '—';
+
+      setVal('s-alerts',       `${alertCount}`, parseInt(alertCount) > 0 ? '' : 'ok');
+      const aStr = String(alertStatus).toUpperCase();
+      setVal('s-alert-status', aStr, aStr === 'OK' || aStr === 'CLEAR' || aStr === 'NONE' ? 'ok' : 'warn');
+
+      const footerEl = document.getElementById('s-footer-status');
+      if (footerEl) footerEl.textContent = parseInt(alertCount) > 0 ? `${alertCount} PENDING` : 'CLEAR';
+
+      // Update alert banner message
+      const msgEl = document.getElementById('alert-msg');
+      if (msgEl) {
+        if (parseInt(alertCount) > 0) {
+          msgEl.textContent = `${alertCount} ACTIVE ALERT(S) — ${aStr !== '—' ? aStr : 'Check system logs for details'}`;
+          document.getElementById('alert-banner').style.display = 'flex';
+        } else {
+          document.getElementById('alert-banner').style.display = 'none';
+        }
+      }
+
+      const dot = document.getElementById('s-dot');
+      if (dot) dot.style.background = parseInt(alertCount) > 0 ? 'var(--accent-red)' : 'var(--accent-green)';
+    });
+  </script>
+</body>
+</html>

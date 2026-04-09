@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ellectra - Room 2 Control System</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #fce4ec 0%, #f8bbd0 50%, #f48fb1 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Intro Screen */
+        #intro-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #880e4f 0%, #ad1457 50%, #c2185b 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            animation: fadeOut 1s ease-in-out 3s forwards;
+        }
+
+        @keyframes fadeOut {
+            to {
+                opacity: 0;
+                visibility: hidden;
+            }
+        }
+
+        #intro-logo {
+            max-width: 400px;
+            width: 80%;
+            animation: logoZoom 2s ease-in-out;
+            filter: drop-shadow(0 10px 30px rgba(255, 255, 255, 0.3));
+        }
+
+        @keyframes logoZoom {
+            0% {
+                transform: scale(0.5);
+                opacity: 0;
+            }
+            50% {
+                transform: scale(1.1);
+            }
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        #intro-text {
+            color: white;
+            font-size: 28px;
+            font-weight: 600;
+            margin-top: 30px;
+            animation: textSlide 1.5s ease-in-out 0.5s backwards;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }
+
+        @keyframes textSlide {
+            from {
+                transform: translateY(30px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        #loading-bar {
+            width: 300px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            margin-top: 40px;
+            overflow: hidden;
+            animation: barAppear 0.5s ease-in-out 1s backwards;
+        }
+
+        @keyframes barAppear {
+            from {
+                width: 0;
+                opacity: 0;
+            }
+        }
+
+        #loading-progress {
+            width: 0;
+            height: 100%;
+            background: linear-gradient(90deg, #f48fb1, #f06292, #ec407a);
+            border-radius: 10px;
+            animation: loading 2.5s ease-in-out forwards;
+        }
+
+        @keyframes loading {
+            to {
+                width: 100%;
+            }
+        }
+
+        /* Main Container */
+        #main-container {
+            opacity: 0;
+            animation: mainAppear 1s ease-in-out 3.5s forwards;
+            padding: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        @keyframes mainAppear {
+            to {
+                opacity: 1;
+            }
+        }
+
+        /* Header */
+        .header {
+            background: white;
+            padding: 20px 40px;
+            border-radius: 20px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+            margin-bottom: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+        }
+
+        .logo-container {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header-logo {
+            height: 60px;
+            filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.1));
+        }
+
+        .header-title {
+            font-size: 28px;
+            font-weight: 700;
+            color: #880e4f;
+            background: linear-gradient(135deg, #880e4f, #c2185b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .header-subtitle {
+            font-size: 14px;
+            color: #ad1457;
+            margin-top: 5px;
+        }
+
+        .room-badge {
+            background: linear-gradient(135deg, #ec407a, #e91e63);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-weight: 700;
+            font-size: 16px;
+            box-shadow: 0 4px 15px rgba(233, 30, 99, 0.3);
+        }
+
+        /* Connection Status */
+        .connection-panel {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .status-badge {
+            padding: 12px 24px;
+            border-radius: 50px;
+            font-weight: 600;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+
+        .status-badge.connected {
+            background: linear-gradient(135deg, #00e676, #00c853);
+            color: white;
+        }
+
+        .status-badge.disconnected {
+            background: linear-gradient(135deg, #ff5252, #f44336);
+            color: white;
+        }
+
+        .status-badge.connecting {
+            background: linear-gradient(135deg, #ffeb3b, #ffc107);
+            color: #333;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: white;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(1.3);
+                opacity: 0.7;
+            }
+        }
+
+        /* Input Grid */
+        .input-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 25px;
+            margin-bottom: 30px;
+        }
+
+        .input-card {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .input-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 5px;
+            background: linear-gradient(90deg, #ec407a, #e91e63);
+            transform: scaleX(0);
+            transition: transform 0.3s ease;
+        }
+
+        .input-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        .input-card:hover {
+            transform: translateY(-10px);
+            box-shadow: 0 15px 50px rgba(0, 0, 0, 0.15);
+        }
+
+        .input-card.active {
+            background: linear-gradient(135deg, #fce4ec, #f8bbd0);
+            border: 2px solid #ec407a;
+        }
+
+        .input-card.active::before {
+            background: linear-gradient(90deg, #00e676, #00c853);
+            transform: scaleX(1);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .input-label {
+            font-size: 18px;
+            font-weight: 700;
+            color: #880e4f;
+        }
+
+        .pin-badge {
+            background: linear-gradient(135deg, #c2185b, #ad1457);
+            color: white;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .status-display {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            margin: 20px 0;
+        }
+
+        .status-circle {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 40px;
+            transition: all 0.4s ease;
+            position: relative;
+        }
+
+        .status-circle.on {
+            background: linear-gradient(135deg, #00e676, #00c853);
+            box-shadow: 0 0 30px rgba(0, 230, 118, 0.5);
+            animation: statusPulse 2s infinite;
+        }
+
+        .status-circle.off {
+            background: linear-gradient(135deg, #ff5252, #f44336);
+            box-shadow: 0 0 20px rgba(255, 82, 82, 0.3);
+        }
+
+        @keyframes statusPulse {
+            0%, 100% {
+                box-shadow: 0 0 30px rgba(0, 230, 118, 0.5);
+            }
+            50% {
+                box-shadow: 0 0 50px rgba(0, 230, 118, 0.8);
+            }
+        }
+
+        .status-text {
+            font-size: 24px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .status-text.on {
+            color: #00c853;
+        }
+
+        .status-text.off {
+            color: #f44336;
+        }
+
+        .pin-state {
+            font-size: 14px;
+            color: #666;
+            background: #f5f5f5;
+            padding: 8px 16px;
+            border-radius: 20px;
+            margin-top: 10px;
+        }
+
+        .pin-state.low {
+            background: linear-gradient(135deg, #fff9c4, #fff59d);
+            color: #f57f17;
+            font-weight: 600;
+        }
+
+        .pin-state.high {
+            background: #e0e0e0;
+            color: #424242;
+        }
+
+        .control-button {
+            background: linear-gradient(135deg, #ec407a, #e91e63);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            border-radius: 25px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-top: 10px;
+            box-shadow: 0 4px 15px rgba(236, 64, 122, 0.3);
+        }
+
+        .control-button:hover {
+            background: linear-gradient(135deg, #e91e63, #c2185b);
+            box-shadow: 0 6px 20px rgba(236, 64, 122, 0.4);
+            transform: translateY(-2px);
+        }
+
+        .control-button:active {
+            transform: translateY(0) scale(0.98);
+        }
+
+        /* Toast Notification */
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            background: linear-gradient(135deg, #ec407a, #e91e63);
+            color: white;
+            padding: 15px 25px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            font-weight: 600;
+            display: none;
+            animation: slideIn 0.3s ease;
+            z-index: 10000;
+        }
+
+        .toast.show {
+            display: block;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(400px);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        /* Info Panel */
+        .info-panel {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+        }
+
+        .info-title {
+            font-size: 20px;
+            font-weight: 700;
+            color: #880e4f;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+        }
+
+        .info-item {
+            padding: 15px;
+            background: linear-gradient(135deg, #fce4ec, #f8bbd0);
+            border-radius: 15px;
+            border-left: 4px solid #ec407a;
+        }
+
+        .info-item-label {
+            font-size: 12px;
+            color: #ad1457;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .info-item-value {
+            font-size: 18px;
+            color: #880e4f;
+            font-weight: 700;
+        }
+
+        .timestamp {
+            text-align: center;
+            margin-top: 20px;
+            color: #ad1457;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .header {
+                padding: 20px;
+            }
+
+            .header-title {
+                font-size: 22px;
+            }
+
+            .input-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .connection-panel {
+                width: 100%;
+                justify-content: center;
+                margin-top: 15px;
+            }
+
+            #intro-logo {
+                max-width: 250px;
+            }
+
+            #intro-text {
+                font-size: 20px;
+            }
+
+            .toast {
+                bottom: 20px;
+                right: 20px;
+                left: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Intro Screen -->
+    <div id="intro-screen">
+        <img id="intro-logo" src="https://raw.githubusercontent.com/pprojectcentreee/web-host-/main/Ellectra_w01wap.png" alt="Ellectra Logo">
+        <div id="intro-text">Room 2 Control System</div>
+        <div id="loading-bar">
+            <div id="loading-progress"></div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast" id="toast">Command Sent!</div>
+
+    <!-- Main Container -->
+    <div id="main-container">
+        
+        <!-- Header -->
+        <div class="header">
+            <div class="logo-container">
+                <img class="header-logo" src="https://raw.githubusercontent.com/pprojectcentreee/web-host-/main/Ellectra_w01wap.png" alt="Ellectra">
+                <div>
+                    <div class="header-title">Room 2 Control Center</div>
+                    <div class="header-subtitle">Input Monitor & Relay Control</div>
+                </div>
+            </div>
+            
+            <div class="connection-panel">
+                <div class="room-badge">🏠 ROOM 2</div>
+                <div class="status-badge connecting" id="connectionStatus">
+                    <div class="status-dot"></div>
+                    <span>Connecting...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Input Grid -->
+        <div class="input-grid">
+            <!-- Input 1 -->
+            <div class="input-card" id="card1">
+                <div class="card-header">
+                    <div class="input-label">INPUT 1</div>
+                    <div class="pin-badge">GPIO 13</div>
+                </div>
+                <div class="status-display">
+                    <div class="status-circle off" id="circle1">❌</div>
+                    <div class="status-text off" id="text1">OFF</div>
+                    <div class="pin-state high" id="pin1">Pin: HIGH</div>
+                </div>
+                <button class="control-button" onclick="sendCommand(1)">
+                    🎮 TOGGLE RELAY 1
+                </button>
+            </div>
+
+            <!-- Input 2 -->
+            <div class="input-card" id="card2">
+                <div class="card-header">
+                    <div class="input-label">INPUT 2</div>
+                    <div class="pin-badge">GPIO 12</div>
+                </div>
+                <div class="status-display">
+                    <div class="status-circle off" id="circle2">❌</div>
+                    <div class="status-text off" id="text2">OFF</div>
+                    <div class="pin-state high" id="pin2">Pin: HIGH</div>
+                </div>
+                <button class="control-button" onclick="sendCommand(2)">
+                    🎮 TOGGLE RELAY 2
+                </button>
+            </div>
+
+            <!-- Input 3 -->
+            <div class="input-card" id="card3">
+                <div class="card-header">
+                    <div class="input-label">INPUT 3</div>
+                    <div class="pin-badge">GPIO 14</div>
+                </div>
+                <div class="status-display">
+                    <div class="status-circle off" id="circle3">❌</div>
+                    <div class="status-text off" id="text3">OFF</div>
+                    <div class="pin-state high" id="pin3">Pin: HIGH</div>
+                </div>
+                <button class="control-button" onclick="sendCommand(3)">
+                    🎮 TOGGLE RELAY 3
+                </button>
+            </div>
+
+            <!-- Input 4 -->
+            <div class="input-card" id="card4">
+                <div class="card-header">
+                    <div class="input-label">INPUT 4</div>
+                    <div class="pin-badge">GPIO 27</div>
+                </div>
+                <div class="status-display">
+                    <div class="status-circle off" id="circle4">❌</div>
+                    <div class="status-text off" id="text4">OFF</div>
+                    <div class="pin-state high" id="pin4">Pin: HIGH</div>
+                </div>
+                <button class="control-button" onclick="sendCommand(4)">
+                    🎮 TOGGLE RELAY 4
+                </button>
+            </div>
+        </div>
+
+        <!-- Info Panel -->
+        <div class="info-panel">
+            <div class="info-title">📊 Room 2 System Information</div>
+            <div class="info-grid">
+                <div class="info-item">
+                    <div class="info-item-label">ROOM</div>
+                    <div class="info-item-value">Room 2</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-item-label">MQTT BROKER</div>
+                    <div class="info-item-value">EMQX Cloud</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-item-label">CONNECTION</div>
+                    <div class="info-item-value" id="mqttStatus">Disconnected</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-item-label">ACTIVE INPUTS</div>
+                    <div class="info-item-value" id="activeCount">0 / 4</div>
+                </div>
+            </div>
+            <div class="timestamp" id="timestamp">Last Update: --:--:--</div>
+        </div>
+
+    </div>
+
+    <!-- Paho MQTT Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    
+    <script>
+        // MQTT Configuration - ROOM 2
+        const MQTT_BROKER = "q02b2b22.ala.us-east-1.emqxsl.com";
+        const MQTT_PORT = 8084;
+        const MQTT_USERNAME = "santh123";
+        const MQTT_PASSWORD = "santh123";
+        const MQTT_CLIENT_ID = "web_room2_" + Math.random().toString(16).substr(2, 8);
+
+        let client;
+        let isConnected = false;
+        let reconnectTimeout = null;
+
+        // Input status tracking
+        const inputStatus = {
+            1: false,
+            2: false,
+            3: false,
+            4: false
+        };
+
+        // Connect to MQTT
+        function connectMQTT() {
+            if (reconnectTimeout) {
+                clearTimeout(reconnectTimeout);
+                reconnectTimeout = null;
+            }
+
+            try {
+                client = new Paho.MQTT.Client(MQTT_BROKER, MQTT_PORT, "/mqtt", MQTT_CLIENT_ID);
+                
+                client.onConnectionLost = onConnectionLost;
+                client.onMessageArrived = onMessageArrived;
+
+                const options = {
+                    useSSL: true,
+                    userName: MQTT_USERNAME,
+                    password: MQTT_PASSWORD,
+                    onSuccess: onConnect,
+                    onFailure: onFailure,
+                    keepAliveInterval: 60,
+                    cleanSession: true,
+                    timeout: 10
+                };
+
+                updateConnectionStatus('connecting');
+                console.log("🔄 Connecting to MQTT broker (ROOM 2)...");
+                client.connect(options);
+
+            } catch (error) {
+                console.error("❌ Error creating MQTT client:", error);
+                updateConnectionStatus('disconnected');
+                scheduleReconnect();
+            }
+        }
+
+        function onConnect() {
+            console.log("✅ Connected to MQTT broker (ROOM 2)");
+            isConnected = true;
+            updateConnectionStatus('connected');
+
+            // Subscribe ONLY to ROOM 2 input status topics
+            client.subscribe("room2/input1", {qos: 0});
+            client.subscribe("room2/input2", {qos: 0});
+            client.subscribe("room2/input3", {qos: 0});
+            client.subscribe("room2/input4", {qos: 0});
+            
+            console.log("✅ Subscribed to room2/input# topics");
+        }
+
+        function onFailure(error) {
+            console.error("❌ Connection failed:", error);
+            isConnected = false;
+            updateConnectionStatus('disconnected');
+            scheduleReconnect();
+        }
+
+        function onConnectionLost(responseObject) {
+            if (responseObject.errorCode !== 0) {
+                console.error("❌ Connection lost:", responseObject.errorMessage);
+                isConnected = false;
+                updateConnectionStatus('disconnected');
+                scheduleReconnect();
+            }
+        }
+
+        function scheduleReconnect() {
+            if (reconnectTimeout) clearTimeout(reconnectTimeout);
+            
+            console.log("⏳ Scheduling reconnect in 5 seconds...");
+            reconnectTimeout = setTimeout(() => {
+                console.log("🔄 Attempting to reconnect...");
+                connectMQTT();
+            }, 5000);
+        }
+
+        function onMessageArrived(message) {
+            const topic = message.destinationName;
+            const payload = message.payloadString.trim().toUpperCase();
+            
+            console.log("📨 Input Status Received:", topic, "=", payload);
+
+            // Only update display from ROOM 2 input topics
+            if (topic.startsWith("room2/input")) {
+                const inputNum = topic.replace("room2/input", "");
+                const isOn = (payload === "ON");
+                inputStatus[inputNum] = isOn;
+                
+                updateInputDisplay(parseInt(inputNum), isOn);
+                updateActiveCount();
+                updateTimestamp();
+            }
+        }
+
+        // Send command to ESP32 (ROOM 2)
+        function sendCommand(inputNum) {
+            if (!isConnected) {
+                showToast("❌ Not Connected to MQTT!");
+                return;
+            }
+
+            // Publish command to ROOM 2 control topic
+            const topic = `room2/control${inputNum}`;
+            const message = new Paho.MQTT.Message("TOGGLE");
+            message.destinationName = topic;
+            message.qos = 0;
+            message.retained = false;
+
+            try {
+                client.send(message);
+                console.log(`📤 Command sent: ${topic} = TOGGLE`);
+                showToast(`✅ Room 2 Relay ${inputNum} toggle command sent`);
+            } catch (error) {
+                console.error("❌ Failed to send command:", error);
+                showToast("❌ Failed to send command!");
+            }
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.add('show');
+            
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        function updateConnectionStatus(status) {
+            const statusDiv = document.getElementById('connectionStatus');
+            const mqttStatus = document.getElementById('mqttStatus');
+            
+            if (status === 'connected') {
+                statusDiv.className = 'status-badge connected';
+                statusDiv.innerHTML = '<div class="status-dot"></div><span>Connected</span>';
+                mqttStatus.textContent = 'Connected';
+            } else if (status === 'connecting') {
+                statusDiv.className = 'status-badge connecting';
+                statusDiv.innerHTML = '<div class="status-dot"></div><span>Connecting...</span>';
+                mqttStatus.textContent = 'Connecting...';
+            } else {
+                statusDiv.className = 'status-badge disconnected';
+                statusDiv.innerHTML = '<div class="status-dot"></div><span>Disconnected</span>';
+                mqttStatus.textContent = 'Disconnected';
+            }
+        }
+
+        function updateInputDisplay(inputNum, isOn) {
+            const card = document.getElementById(`card${inputNum}`);
+            const circle = document.getElementById(`circle${inputNum}`);
+            const text = document.getElementById(`text${inputNum}`);
+            const pin = document.getElementById(`pin${inputNum}`);
+
+            if (isOn) {
+                card.classList.add('active');
+                circle.className = 'status-circle on';
+                circle.textContent = '✅';
+                text.className = 'status-text on';
+                text.textContent = 'ON';
+                pin.className = 'pin-state low';
+                pin.textContent = 'Pin: LOW (GND)';
+            } else {
+                card.classList.remove('active');
+                circle.className = 'status-circle off';
+                circle.textContent = '❌';
+                text.className = 'status-text off';
+                text.textContent = 'OFF';
+                pin.className = 'pin-state high';
+                pin.textContent = 'Pin: HIGH';
+            }
+        }
+
+        function updateActiveCount() {
+            const count = Object.values(inputStatus).filter(status => status === true).length;
+            document.getElementById('activeCount').textContent = `${count} / 4`;
+        }
+
+        function updateTimestamp() {
+            const now = new Date();
+            const timeString = now.toLocaleTimeString();
+            document.getElementById('timestamp').textContent = `Last Update: ${timeString}`;
+        }
+
+        // Initialize on page load
+        window.addEventListener('load', function() {
+            console.log("🚀 Room 2 System Starting...");
+            
+            setTimeout(() => {
+                connectMQTT();
+            }, 3500);
+        });
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', function() {
+            if (reconnectTimeout) clearTimeout(reconnectTimeout);
+            
+            if (client && isConnected) {
+                try {
+                    client.disconnect();
+                    console.log("👋 Disconnected from MQTT broker");
+                } catch (error) {
+                    console.error("Error disconnecting:", error);
+                }
+            }
+        });
+    </script>
+
+</body>
+</html>

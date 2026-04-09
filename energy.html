@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ellectra — Energy Comparison + Mismatch Alert</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+<style>
+  :root {
+    --bg: #05080f;
+    --surface: #0d1320;
+    --surface2: #121a2e;
+    --border: #1a2540;
+    --a: #00e5ff;
+    --b: #ff6b35;
+    --green: #00e676;
+    --red: #ff1744;
+
+    
+    --yellow: #ffd740;
+    --muted: #4a5568;
+    --text: #e2e8f0;
+    --text-dim: #718096;
+    --font-d: 'Syne', sans-serif;
+    --font-m: 'Space Mono', monospace;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:var(--font-d); background:var(--bg); color:var(--text); min-height:100vh; overflow-x:hidden; }
+  body::before {
+    content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background-image: linear-gradient(rgba(0,229,255,.025) 1px,transparent 1px), linear-gradient(90deg,rgba(0,229,255,.025) 1px,transparent 1px);
+    background-size: 44px 44px;
+  }
+  .wrap { position:relative; z-index:1; max-width:1340px; margin:0 auto; padding:28px 22px 70px; }
+
+  /* Header */
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:36px; flex-wrap:wrap; gap:18px; }
+  .brand { display:flex; flex-direction:column; gap:4px; }
+  .brand-row { display:flex; align-items:center; gap:14px; }
+  .brand-row img { height:42px; filter:brightness(0) invert(1) drop-shadow(0 0 14px var(--a)); }
+  .brand-name { font-size:27px; font-weight:800; letter-spacing:-.5px; background:linear-gradient(90deg,var(--a),var(--b)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+  .brand-sub { font-family:var(--font-m); font-size:10px; color:var(--text-dim); letter-spacing:2.5px; text-transform:uppercase; margin-left:56px; }
+  .pills { display:flex; gap:10px; flex-wrap:wrap; }
+  .pill { display:flex; align-items:center; gap:8px; padding:8px 18px; border-radius:100px; font-family:var(--font-m); font-size:11px; font-weight:700; letter-spacing:.8px; border:1px solid transparent; transition:all .3s; }
+  .pill-a { background:rgba(0,229,255,.07); border-color:rgba(0,229,255,.22); color:var(--a); }
+  .pill-b { background:rgba(255,107,53,.07); border-color:rgba(255,107,53,.22); color:var(--b); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); }
+  .pill.ok .dot  { background:var(--green); box-shadow:0 0 8px var(--green); }
+  .pill.fail .dot{ background:var(--red); }
+  .pill.wait .dot{ background:var(--yellow); animation:blink 1s infinite; }
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+  /* Alert Banner */
+  #alertBanner {
+    display:none; background:linear-gradient(135deg,rgba(255,23,68,.18),rgba(255,23,68,.06));
+    border:1.5px solid var(--red); border-radius:16px; margin-bottom:22px; overflow:hidden;
+    animation:bannerIn .4s cubic-bezier(.175,.885,.32,1.275);
+  }
+  #alertBanner.show { display:block; }
+  @keyframes bannerIn{from{transform:translateY(-16px);opacity:0}to{transform:translateY(0);opacity:1}}
+  .banner-head { display:flex; align-items:center; gap:12px; padding:14px 22px; background:rgba(255,23,68,.12); border-bottom:1px solid rgba(255,23,68,.2); }
+  .banner-icon { font-size:22px; animation:shake .45s infinite alternate; }
+  @keyframes shake{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+  .banner-title { font-weight:800; font-size:15px; color:var(--red); letter-spacing:.5px; flex:1; }
+  .banner-dismiss { background:none; border:1px solid rgba(255,23,68,.4); color:var(--red); padding:5px 14px; border-radius:30px; cursor:pointer; font-family:var(--font-m); font-size:10px; letter-spacing:1px; transition:all .2s; }
+  .banner-dismiss:hover { background:rgba(255,23,68,.15); }
+  .banner-items { display:flex; flex-wrap:wrap; gap:10px; padding:14px 22px; }
+  .banner-chip { background:rgba(255,23,68,.08); border:1px solid rgba(255,23,68,.22); border-radius:8px; padding:7px 14px; font-family:var(--font-m); font-size:11px; color:#ff6b6b; display:flex; align-items:center; gap:8px; }
+  .chip-metric { color:var(--text-dim); }
+  .chip-vals { color:#ffaaaa; font-weight:700; }
+
+  /* Threshold bar */
+  .threshold-bar { background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:16px 22px; margin-bottom:22px; display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
+  .threshold-bar-label { font-family:var(--font-m); font-size:10px; letter-spacing:2px; text-transform:uppercase; color:var(--text-dim); flex-shrink:0; }
+  .th-fields { display:flex; flex-wrap:wrap; gap:12px; flex:1; }
+  .th-field { display:flex; align-items:center; gap:7px; }
+  .th-field label { font-family:var(--font-m); font-size:10px; color:var(--text-dim); letter-spacing:1px; }
+  .th-field input { background:var(--surface); border:1px solid var(--border); color:var(--text); font-family:var(--font-m); font-size:12px; padding:5px 10px; border-radius:8px; width:72px; transition:border-color .2s; }
+  .th-field input:focus { outline:none; border-color:var(--a); }
+  .th-save { background:linear-gradient(135deg,var(--a),#0097a7); color:#000; border:none; padding:7px 20px; border-radius:30px; font-family:var(--font-m); font-size:11px; font-weight:700; cursor:pointer; letter-spacing:.5px; transition:all .2s; }
+  .th-save:hover { transform:translateY(-1px); box-shadow:0 6px 18px rgba(0,229,255,.3); }
+
+  /* Section label */
+  .slabel { font-family:var(--font-m); font-size:10px; letter-spacing:3px; text-transform:uppercase; color:var(--text-dim); margin-bottom:16px; display:flex; align-items:center; gap:12px; }
+  .slabel::after { content:''; flex:1; height:1px; background:var(--border); }
+
+  /* Compare strip */
+  .compare-strip { display:grid; grid-template-columns:1fr 150px 1fr; margin-bottom:20px; align-items:center; }
+  .strip-lbl { padding:14px 20px; font-size:13px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; border-radius:12px; }
+  .strip-a { background:rgba(0,229,255,.05); border:1px solid rgba(0,229,255,.18); color:var(--a); display:flex; align-items:center; gap:10px; }
+  .strip-b { background:rgba(255,107,53,.05); border:1px solid rgba(255,107,53,.18); color:var(--b); display:flex; align-items:center; justify-content:flex-end; gap:10px; }
+  .strip-vs { text-align:center; font-family:var(--font-m); font-size:16px; font-weight:700; color:var(--muted); }
+
+  /* Metrics */
+  .metrics { display:flex; flex-direction:column; gap:9px; margin-bottom:36px; }
+  .mrow { display:grid; grid-template-columns:1fr 160px 1fr; background:var(--surface); border:1px solid var(--border); border-radius:14px; overflow:hidden; transition:border-color .25s; }
+  .mrow:hover { border-color:var(--muted); }
+  .mrow.mismatch { border-color:rgba(255,23,68,.65) !important; animation:rowPulse 2s infinite; }
+  @keyframes rowPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,23,68,0)}50%{box-shadow:0 0 0 5px rgba(255,23,68,.15)}}
+
+  .mval { padding:18px 22px; display:flex; flex-direction:column; gap:4px; }
+  .mval-a { border-right:1px solid var(--border); }
+  .mval-b { border-left:1px solid var(--border); text-align:right; align-items:flex-end; }
+  .vnum { font-family:var(--font-m); font-size:25px; font-weight:700; transition:opacity .2s; }
+  .vnum.blink { animation:numBlink .6s; }
+  @keyframes numBlink{0%,100%{opacity:1}50%{opacity:.3}}
+  .va .vnum { color:var(--a); }
+  .vb .vnum { color:var(--b); }
+  .vunit { font-family:var(--font-m); font-size:10px; color:var(--text-dim); letter-spacing:1px; }
+  .bar-track { width:100%; height:3px; background:var(--border); border-radius:2px; position:relative; overflow:hidden; margin-top:8px; }
+  .bar-a { position:absolute; left:0;top:0;bottom:0; background:linear-gradient(90deg,var(--a),rgba(0,229,255,.4)); border-radius:2px; transition:width .9s ease; }
+  .bar-b { position:absolute; right:0;top:0;bottom:0; background:linear-gradient(270deg,var(--b),rgba(255,107,53,.4)); border-radius:2px; transition:width .9s ease; }
+
+  .mcenter { padding:14px 10px; display:flex; flex-direction:column; align-items:center; gap:7px; }
+  .micon { font-size:20px; }
+  .mname { font-family:var(--font-m); font-size:9px; letter-spacing:2px; text-transform:uppercase; color:var(--text-dim); text-align:center; }
+  .dbadge { font-family:var(--font-m); font-size:10px; font-weight:700; padding:3px 9px; border-radius:6px; letter-spacing:.4px; transition:all .3s; }
+  .dbadge.da  { background:rgba(0,229,255,.12); color:var(--a); }
+  .dbadge.db  { background:rgba(255,107,53,.12); color:var(--b); }
+  .dbadge.deq { background:rgba(255,255,255,.06); color:var(--muted); }
+  .dbadge.dmm { background:rgba(255,23,68,.18); color:var(--red); border:1px solid rgba(255,23,68,.4); }
+  .alert-dot { display:none; width:8px; height:8px; border-radius:50%; background:var(--red); box-shadow:0 0 10px var(--red); flex-shrink:0; animation:dotPulse 1s infinite; }
+  .mrow.mismatch .alert-dot { display:block; }
+  @keyframes dotPulse{0%,100%{box-shadow:0 0 6px var(--red)}50%{box-shadow:0 0 20px var(--red)}}
+
+  /* Summary cards */
+  .summary-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:36px; }
+  .scard { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:22px; }
+  .scard.sa { border-top:3px solid var(--a); }
+  .scard.sb { border-top:3px solid var(--b); }
+  .scard-title { font-family:var(--font-m); font-size:9px; letter-spacing:2.5px; text-transform:uppercase; margin-bottom:18px; display:flex; align-items:center; gap:8px; }
+  .sa .scard-title { color:var(--a); }
+  .sb .scard-title { color:var(--b); }
+  .mini-rows { display:flex; flex-direction:column; gap:10px; }
+  .mini-r { display:flex; justify-content:space-between; align-items:center; padding-bottom:8px; border-bottom:1px solid var(--border); }
+  .mini-r:last-child { border-bottom:none; padding-bottom:0; }
+  .mlbl { font-size:12px; color:var(--text-dim); display:flex; align-items:center; gap:6px; }
+  .mval-sm { font-family:var(--font-m); font-size:14px; font-weight:700; }
+  .sa .mval-sm { color:var(--a); }
+  .sb .mval-sm { color:var(--b); }
+  .mm-flag { font-family:var(--font-m); font-size:9px; padding:2px 7px; background:rgba(255,23,68,.15); color:var(--red); border-radius:4px; border:1px solid rgba(255,23,68,.3); margin-left:6px; display:none; }
+  .mm-flag.show { display:inline-block; }
+
+  /* Log */
+  .log-box { background:var(--surface2); border:1px solid var(--border); border-radius:16px; padding:20px; margin-bottom:36px; }
+  .log-title { font-family:var(--font-m); font-size:10px; letter-spacing:2.5px; text-transform:uppercase; color:var(--text-dim); margin-bottom:14px; display:flex; align-items:center; gap:10px; }
+  .log-count { background:rgba(255,23,68,.15); color:var(--red); border-radius:20px; padding:2px 10px; font-size:11px; }
+  .log-clear { margin-left:auto; background:none; border:1px solid var(--border); color:var(--text-dim); padding:4px 12px; border-radius:20px; font-family:var(--font-m); font-size:9px; cursor:pointer; transition:all .2s; }
+  .log-clear:hover { border-color:var(--muted); color:var(--text); }
+  #logEntries { display:flex; flex-direction:column; gap:6px; max-height:200px; overflow-y:auto; }
+  #logEntries::-webkit-scrollbar { width:4px; }
+  #logEntries::-webkit-scrollbar-track { background:var(--surface); }
+  #logEntries::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+  .log-entry { display:flex; align-items:flex-start; gap:12px; background:rgba(255,23,68,.05); border:1px solid rgba(255,23,68,.15); border-radius:8px; padding:8px 14px; font-family:var(--font-m); font-size:11px; animation:logIn .3s ease; }
+  @keyframes logIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:translateX(0)}}
+  .log-time { color:var(--text-dim); flex-shrink:0; }
+  .log-text { color:#ff9090; }
+  .log-empty { font-family:var(--font-m); font-size:11px; color:var(--muted); text-align:center; padding:16px 0; }
+
+  /* Footer */
+  .footer-bar { display:flex; justify-content:space-between; align-items:center; padding-top:22px; border-top:1px solid var(--border); flex-wrap:wrap; gap:10px; }
+  .ts { font-family:var(--font-m); font-size:11px; color:var(--text-dim); }
+  .live-badge { display:flex; align-items:center; gap:8px; font-family:var(--font-m); font-size:11px; color:var(--green); }
+  .ldot { width:8px; height:8px; border-radius:50%; background:var(--green); animation:lp 2s infinite; }
+  @keyframes lp{0%,100%{box-shadow:0 0 6px var(--green)}50%{box-shadow:0 0 20px var(--green)}}
+
+  /* Toast */
+  #toast { position:fixed; bottom:28px; left:50%; transform:translateX(-50%) translateY(80px); background:linear-gradient(135deg,rgba(200,0,40,.97),rgba(255,23,68,.97)); color:#fff; padding:13px 28px; border-radius:40px; font-family:var(--font-m); font-size:12px; font-weight:700; box-shadow:0 10px 40px rgba(255,23,68,.5); z-index:9999; transition:transform .4s cubic-bezier(.175,.885,.32,1.275), opacity .3s; opacity:0; pointer-events:none; white-space:nowrap; }
+  #toast.show { transform:translateX(-50%) translateY(0); opacity:1; }
+
+  @media(max-width:720px){
+    .compare-strip,.mrow,.summary-grid { grid-template-columns:1fr; }
+    .strip-vs { display:none; }
+    .mval-b { display:none; }
+    .mval-a { border-right:none; }
+    .mcenter { flex-direction:row; padding:10px 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="brand-row">
+        <img src="https://raw.githubusercontent.com/pprojectcentreee/web-host-/main/Ellectra_w01wap.png" alt="Ellectra">
+        <span class="brand-name">Ellectra</span>
+      </div>
+      <div class="brand-sub">Energy Comparison · Mismatch Alert System</div>
+    </div>
+    <div class="pills">
+      <div class="pill pill-a wait" id="connA"><div class="dot"></div>SRC A — Ellectra</div>
+      <div class="pill pill-b wait" id="connB"><div class="dot"></div>SRC B — Smart Home</div>
+    </div>
+  </header>
+
+  <!-- Alert Banner -->
+  <div id="alertBanner">
+    <div class="banner-head">
+      <span class="banner-icon">⚠️</span>
+      <span class="banner-title">MISMATCH DETECTED — Values diverged beyond threshold</span>
+      <button class="banner-dismiss" onclick="dismissBanner()">DISMISS</button>
+    </div>
+    <div class="banner-items" id="bannerItems"></div>
+  </div>
+
+  <!-- Threshold Config -->
+  <div class="threshold-bar">
+    <span class="threshold-bar-label">⚙ Alert Thresholds</span>
+    <div class="th-fields">
+      <div class="th-field"><label>VOLT (V)</label><input type="number" id="thV"  value="5"    min="0" step="0.5"></div>
+      <div class="th-field"><label>CURR (A)</label><input type="number" id="thA"  value="0.5"  min="0" step="0.1"></div>
+      <div class="th-field"><label>POW (W)</label> <input type="number" id="thW"  value="10"   min="0" step="1"></div>
+      <div class="th-field"><label>ENERGY</label>  <input type="number" id="thE"  value="0.05" min="0" step="0.01"></div>
+      <div class="th-field"><label>FREQ (Hz)</label><input type="number" id="thF"  value="1"    min="0" step="0.1"></div>
+      <div class="th-field"><label>P.FACTOR</label><input type="number" id="thPF" value="0.05" min="0" step="0.01"></div>
+    </div>
+    <button class="th-save" onclick="saveThresholds()">APPLY</button>
+  </div>
+
+  <p class="slabel">Live Comparison — PZEM-004T</p>
+
+  <div class="compare-strip">
+    <div class="strip-lbl strip-a">
+      <span>🔵</span>
+      <div><div>Source A</div><div style="font-size:9px;opacity:.5;font-family:var(--font-m);letter-spacing:1px;margin-top:2px">Ellectra Control</div></div>
+    </div>
+    <div class="strip-vs">VS</div>
+    <div class="strip-lbl strip-b">
+      <div style="text-align:right"><div>Source B</div><div style="font-size:9px;opacity:.5;font-family:var(--font-m);letter-spacing:1px;margin-top:2px">Smart Home</div></div>
+      <span>🟠</span>
+    </div>
+  </div>
+
+  <div class="metrics">
+
+    <div class="mrow" id="row-V">
+      <div class="mval mval-a va"><div class="vnum" id="aV">--</div><div class="vunit">VOLTS (V)</div><div class="bar-track"><div class="bar-a" id="barAV" style="width:0%"></div></div></div>
+      <div class="mcenter"><div style="display:flex;align-items:center;gap:6px"><div class="alert-dot"></div><span class="micon">⚡</span></div><div class="mname">Voltage</div><div class="dbadge deq" id="dV">—</div></div>
+      <div class="mval mval-b vb"><div class="vnum" id="bV">--</div><div class="vunit">VOLTS (V)</div><div class="bar-track"><div class="bar-b" id="barBV" style="width:0%"></div></div></div>
+    </div>
+
+    <div class="mrow" id="row-A">
+      <div class="mval mval-a va"><div class="vnum" id="aA">--</div><div class="vunit">AMPERES (A)</div><div class="bar-track"><div class="bar-a" id="barAA" style="width:0%"></div></div></div>
+      <div class="mcenter"><div style="display:flex;align-items:center;gap:6px"><div class="alert-dot"></div><span class="micon">🔌</span></div><div class="mname">Current</div><div class="dbadge deq" id="dA">—</div></div>
+      <div class="mval mval-b vb"><div class="vnum" id="bA">--</div><div class="vunit">AMPERES (A)</div><div class="bar-track"><div class="bar-b" id="barBA" style="width:0%"></div></div></div>
+    </div>
+
+    <div class="mrow" id="row-W">
+      <div class="mval mval-a va"><div class="vnum" id="aW">--</div><div class="vunit">WATTS (W)</div><div class="bar-track"><div class="bar-a" id="barAW" style="width:0%"></div></div></div>
+      <div class="mcenter"><div style="display:flex;align-items:center;gap:6px"><div class="alert-dot"></div><span class="micon">💪</span></div><div class="mname">Power</div><div class="dbadge deq" id="dW">—</div></div>
+      <div class="mval mval-b vb"><div class="vnum" id="bW">--</div><div class="vunit">WATTS (W)</div><div class="bar-track"><div class="bar-b" id="barBW" style="width:0%"></div></div></div>
+    </div>
+
+    <div class="mrow" id="row-E">
+      <div class="mval mval-a va"><div class="vnum" id="aE">--</div><div class="vunit">kWh</div><div class="bar-track"><div class="bar-a" id="barAE" style="width:0%"></div></div></div>
+      <div class="mcenter"><div style="display:flex;align-items:center;gap:6px"><div class="alert-dot"></div><span class="micon">📊</span></div><div class="mname">Energy</div><div class="dbadge deq" id="dE">—</div></div>
+      <div class="mval mval-b vb"><div class="vnum" id="bE">--</div><div class="vunit">kWh</div><div class="bar-track"><div class="bar-b" id="barBE" style="width:0%"></div></div></div>
+    </div>
+
+    <div class="mrow" id="row-F">
+      <div class="mval mval-a va"><div class="vnum" id="aF">--</div><div class="vunit">HERTZ (Hz)</div><div class="bar-track"><div class="bar-a" id="barAF" style="width:0%"></div></div></div>
+      <div class="mcenter"><div style="display:flex;align-items:center;gap:6px"><div class="alert-dot"></div><span class="micon">🔄</span></div><div class="mname">Frequency</div><div class="dbadge deq" id="dF">—</div></div>
+      <div class="mval mval-b vb"><div class="vnum" id="bF">--</div><div class="vunit">HERTZ (Hz)</div><div class="bar-track"><div class="bar-b" id="barBF" style="width:0%"></div></div></div>
+    </div>
+
+    <div class="mrow" id="row-PF">
+      <div class="mval mval-a va"><div class="vnum" id="aPF">--</div><div class="vunit">POWER FACTOR</div><div class="bar-track"><div class="bar-a" id="barAPF" style="width:0%"></div></div></div>
+      <div class="mcenter"><div style="display:flex;align-items:center;gap:6px"><div class="alert-dot"></div><span class="micon">📈</span></div><div class="mname">Power Factor</div><div class="dbadge deq" id="dPF">—</div></div>
+      <div class="mval mval-b vb"><div class="vnum" id="bPF">--</div><div class="vunit">POWER FACTOR</div><div class="bar-track"><div class="bar-b" id="barBPF" style="width:0%"></div></div></div>
+    </div>
+
+  </div>
+
+  <p class="slabel">Snapshot Summary</p>
+  <div class="summary-grid">
+    <div class="scard sa">
+      <div class="scard-title">🔵 Source A — Ellectra Control Center</div>
+      <div class="mini-rows">
+        <div class="mini-r"><span class="mlbl">⚡ Voltage</span>    <span><span class="mval-sm" id="sA-V">--</span><span class="mm-flag" id="f-aV">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">🔌 Current</span>    <span><span class="mval-sm" id="sA-A">--</span><span class="mm-flag" id="f-aA">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">💪 Power</span>      <span><span class="mval-sm" id="sA-W">--</span><span class="mm-flag" id="f-aW">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">📊 Energy</span>     <span><span class="mval-sm" id="sA-E">--</span><span class="mm-flag" id="f-aE">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">🔄 Frequency</span>  <span><span class="mval-sm" id="sA-F">--</span><span class="mm-flag" id="f-aF">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">📈 Power Factor</span><span><span class="mval-sm" id="sA-PF">--</span><span class="mm-flag" id="f-aPF">⚠ MISMATCH</span></span></div>
+      </div>
+    </div>
+    <div class="scard sb">
+      <div class="scard-title">🟠 Source B — Smart Home Control</div>
+      <div class="mini-rows">
+        <div class="mini-r"><span class="mlbl">⚡ Voltage</span>    <span><span class="mval-sm" id="sB-V">--</span><span class="mm-flag" id="f-bV">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">🔌 Current</span>    <span><span class="mval-sm" id="sB-A">--</span><span class="mm-flag" id="f-bA">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">💪 Power</span>      <span><span class="mval-sm" id="sB-W">--</span><span class="mm-flag" id="f-bW">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">📊 Energy</span>     <span><span class="mval-sm" id="sB-E">--</span><span class="mm-flag" id="f-bE">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">🔄 Frequency</span>  <span><span class="mval-sm" id="sB-F">--</span><span class="mm-flag" id="f-bF">⚠ MISMATCH</span></span></div>
+        <div class="mini-r"><span class="mlbl">📈 Power Factor</span><span><span class="mval-sm" id="sB-PF">--</span><span class="mm-flag" id="f-bPF">⚠ MISMATCH</span></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="log-box">
+    <div class="log-title">
+      🔔 Mismatch Log
+      <span class="log-count" id="logCount">0</span>
+      <button class="log-clear" onclick="clearLog()">CLEAR</button>
+    </div>
+    <div id="logEntries"><div class="log-empty">No mismatches detected yet.</div></div>
+  </div>
+
+  <div class="footer-bar">
+    <div class="ts" id="lastUpdate">Last update: --:--:--</div>
+    <div class="live-badge"><div class="ldot"></div>LIVE · MQTT WSS · EMQX Cloud</div>
+  </div>
+
+</div>
+
+<div id="toast">⚠️ MISMATCH</div>
+
+<script>
+// ── Config ──────────────────────────────────────────────
+const BROKER = "q02b2b22.ala.us-east-1.emqxsl.com";
+const PORT   = 8084;
+const USER   = "santh123";
+const PASS   = "santh123";
+
+let TH = { V:5, A:0.5, W:10, E:0.05, F:1, PF:0.05 };
+
+const data    = { A:{V:null,A:null,W:null,E:null,F:null,PF:null}, B:{V:null,A:null,W:null,E:null,F:null,PF:null} };
+const mmState = { V:false, A:false, W:false, E:false, F:false, PF:false };
+
+let logEntries    = [];
+let toastTimer    = null;
+let bannerDismiss = false;
+
+// ── Metric definitions ──────────────────────────────────
+const METRICS = [
+  { key:'V',  topic:'voltage',     dec:2, max:260,  aEl:'aV',  bEl:'bV',  dEl:'dV',  barA:'barAV', barB:'barBV', sA:'sA-V', sB:'sB-V', unit:'V',   label:'Voltage',     row:'row-V'  },
+  { key:'A',  topic:'current',     dec:3, max:30,   aEl:'aA',  bEl:'bA',  dEl:'dA',  barA:'barAA', barB:'barBA', sA:'sA-A', sB:'sB-A', unit:'A',   label:'Current',     row:'row-A'  },
+  { key:'W',  topic:'power',       dec:2, max:6000, aEl:'aW',  bEl:'bW',  dEl:'dW',  barA:'barAW', barB:'barBW', sA:'sA-W', sB:'sB-W', unit:'W',   label:'Power',       row:'row-W'  },
+  { key:'E',  topic:'energy',      dec:3, max:999,  aEl:'aE',  bEl:'bE',  dEl:'dE',  barA:'barAE', barB:'barBE', sA:'sA-E', sB:'sB-E', unit:'kWh', label:'Energy',      row:'row-E'  },
+  { key:'F',  topic:'frequency',   dec:1, max:65,   aEl:'aF',  bEl:'bF',  dEl:'dF',  barA:'barAF', barB:'barBF', sA:'sA-F', sB:'sB-F', unit:'Hz',  label:'Frequency',   row:'row-F'  },
+  { key:'PF', topic:'powerfactor', dec:2, max:1,    aEl:'aPF', bEl:'bPF', dEl:'dPF', barA:'barAPF',barB:'barBPF',sA:'sA-PF',sB:'sB-PF',unit:'',   label:'Power Factor', row:'row-PF' }
+];
+
+const topicMap = {};
+METRICS.forEach(m => topicMap['home/pzem/'+m.topic] = m.key);
+
+// ── MQTT Client A ───────────────────────────────────────
+function connectA() {
+  const c = new Paho.MQTT.Client(BROKER, PORT, "/mqtt", "cmpA_"+Math.random().toString(16).substr(2,8));
+  c.onConnectionLost = () => { setConn('A','wait'); setTimeout(connectA,5000); };
+  c.onMessageArrived = msg => handleMsg('A', msg.destinationName, msg.payloadString.trim());
+  c.connect({
+    useSSL:true, userName:USER, password:PASS, keepAliveInterval:60, cleanSession:true, timeout:10,
+    onSuccess: () => { setConn('A','ok'); METRICS.forEach(m => c.subscribe('home/pzem/'+m.topic,{qos:0})); },
+    onFailure: () => { setConn('A','fail'); setTimeout(connectA,5000); }
+  });
+}
+
+// ── MQTT Client B ───────────────────────────────────────
+function connectB() {
+  const c = new Paho.MQTT.Client(BROKER, PORT, "/mqtt", "cmpB_"+Math.random().toString(16).substr(2,8));
+  c.onConnectionLost = () => { setConn('B','wait'); setTimeout(connectB,5000); };
+  c.onMessageArrived = msg => handleMsg('B', msg.destinationName, msg.payloadString.trim());
+  c.connect({
+    useSSL:true, userName:USER, password:PASS, keepAliveInterval:60, cleanSession:true, timeout:10,
+    onSuccess: () => { setConn('B','ok'); METRICS.forEach(m => c.subscribe('home/pzem/'+m.topic,{qos:0})); },
+    onFailure: () => { setConn('B','fail'); setTimeout(connectB,5000); }
+  });
+}
+
+// ── Message handler ─────────────────────────────────────
+function handleMsg(src, topic, payload) {
+  const key = topicMap[topic];
+  if (!key) return;
+  const val = parseFloat(payload);
+  if (isNaN(val)) return;
+  data[src][key] = val;
+  render(key);
+  updateTimestamp();
+}
+
+// ── Render metric ───────────────────────────────────────
+function render(key) {
+  const m  = METRICS.find(x => x.key === key);
+  const va = data.A[key];
+  const vb = data.B[key];
+  const th = TH[key];
+
+  if (va !== null) {
+    setText(m.aEl, va.toFixed(m.dec));
+    setText(m.sA,  va.toFixed(m.dec) + (m.unit ? ' '+m.unit : ''));
+    flash(m.aEl);
+    document.getElementById(m.barA).style.width = Math.min(100,(va/m.max)*100)+'%';
+  }
+  if (vb !== null) {
+    setText(m.bEl, vb.toFixed(m.dec));
+    setText(m.sB,  vb.toFixed(m.dec) + (m.unit ? ' '+m.unit : ''));
+    flash(m.bEl);
+    document.getElementById(m.barB).style.width = Math.min(100,(vb/m.max)*100)+'%';
+  }
+
+  if (va !== null && vb !== null) {
+    const diff    = va - vb;
+    const absDiff = Math.abs(diff);
+    const isMM    = absDiff > th;
+    const dEl     = document.getElementById(m.dEl);
+    const row     = document.getElementById(m.row);
+
+    if (isMM) {
+      dEl.textContent = '⚠ Δ'+absDiff.toFixed(m.dec);
+      dEl.className   = 'dbadge dmm';
+      row.classList.add('mismatch');
+      showFlag('f-a'+key, true);
+      showFlag('f-b'+key, true);
+
+      if (!mmState[key]) {
+        mmState[key] = true;
+        addLog(m.label, va, vb, absDiff, m.dec, m.unit);
+        bannerDismiss = false;
+        updateBanner();
+        showToast('⚠️ '+m.label+' MISMATCH! Δ'+absDiff.toFixed(m.dec)+(m.unit?' '+m.unit:''));
+      }
+    } else {
+      if (diff > 0.0001)       { dEl.textContent='A +'+absDiff.toFixed(m.dec); dEl.className='dbadge da'; }
+      else if (diff < -0.0001) { dEl.textContent='B +'+absDiff.toFixed(m.dec); dEl.className='dbadge db'; }
+      else                     { dEl.textContent='='; dEl.className='dbadge deq'; }
+      row.classList.remove('mismatch');
+      showFlag('f-a'+key, false);
+      showFlag('f-b'+key, false);
+      mmState[key] = false;
+      updateBanner();
+    }
+  }
+}
+
+// ── Mismatch log ────────────────────────────────────────
+function addLog(label, va, vb, diff, dec, unit) {
+  logEntries.unshift({ time:new Date().toLocaleTimeString(), label, va:va.toFixed(dec), vb:vb.toFixed(dec), diff:diff.toFixed(dec), unit });
+  if (logEntries.length > 60) logEntries.pop();
+  renderLog();
+}
+
+function renderLog() {
+  const el = document.getElementById('logEntries');
+  document.getElementById('logCount').textContent = logEntries.length;
+  if (!logEntries.length) { el.innerHTML='<div class="log-empty">No mismatches detected yet.</div>'; return; }
+  el.innerHTML = logEntries.map(e =>
+    `<div class="log-entry"><span class="log-time">${e.time}</span><span class="log-text"><b>${e.label}</b> — A: <b>${e.va}</b>${e.unit} vs B: <b>${e.vb}</b>${e.unit} · Δ = <b>${e.diff}</b>${e.unit}</span></div>`
+  ).join('');
+}
+
+function clearLog() { logEntries=[]; renderLog(); }
+
+// ── Banner ──────────────────────────────────────────────
+function updateBanner() {
+  const active = METRICS.filter(m => mmState[m.key]);
+  const banner = document.getElementById('alertBanner');
+  if (!active.length || bannerDismiss) { banner.classList.remove('show'); return; }
+  banner.classList.add('show');
+  document.getElementById('bannerItems').innerHTML = active.map(m => {
+    const va=data.A[m.key], vb=data.B[m.key];
+    return `<div class="banner-chip"><span class="chip-metric">${m.label}:</span><span class="chip-vals">A=${va.toFixed(m.dec)} vs B=${vb.toFixed(m.dec)} · Δ${Math.abs(va-vb).toFixed(m.dec)}${m.unit?' '+m.unit:''}</span></div>`;
+  }).join('');
+}
+
+function dismissBanner() { bannerDismiss=true; document.getElementById('alertBanner').classList.remove('show'); }
+
+// ── Toast ───────────────────────────────────────────────
+function showToast(msg) {
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'),4500);
+}
+
+// ── Thresholds ──────────────────────────────────────────
+function saveThresholds() {
+  TH.V  = +document.getElementById('thV').value  || 5;
+  TH.A  = +document.getElementById('thA').value  || 0.5;
+  TH.W  = +document.getElementById('thW').value  || 10;
+  TH.E  = +document.getElementById('thE').value  || 0.05;
+  TH.F  = +document.getElementById('thF').value  || 1;
+  TH.PF = +document.getElementById('thPF').value || 0.05;
+  METRICS.forEach(m => { if(data.A[m.key]!==null && data.B[m.key]!==null) render(m.key); });
+  showToast('✅ Thresholds updated');
+}
+
+// ── Helpers ─────────────────────────────────────────────
+function setText(id,val){ const e=document.getElementById(id); if(e) e.textContent=val; }
+function flash(id){ const e=document.getElementById(id); if(!e)return; e.classList.remove('blink'); void e.offsetWidth; e.classList.add('blink'); setTimeout(()=>e.classList.remove('blink'),700); }
+function showFlag(id,show){ const e=document.getElementById(id); if(e) e.classList.toggle('show',show); }
+function setConn(src,state){ document.getElementById('conn'+src).className='pill pill-'+src.toLowerCase()+' '+state; }
+function updateTimestamp(){ document.getElementById('lastUpdate').textContent='Last update: '+new Date().toLocaleTimeString(); }
+
+// ── Boot ────────────────────────────────────────────────
+window.addEventListener('load',()=>{ setTimeout(connectA,300); setTimeout(connectB,900); });
+</script>
+</body>
+</html>
